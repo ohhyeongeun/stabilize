@@ -1,0 +1,83 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "stabilize"
+version = "0.1.0"
+description = "Glitch-free self-adjusting computation for Python: incremental DAGs, diff-propagating maps, hierarchical timing wheels, Patience Diff, and Perfetto stabilization traces — inspired by Jane Street's open-source ecosystem."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Hyeon-Geun Oh" },
+]
+keywords = [
+    "incremental",
+    "self-adjusting-computation",
+    "reactive",
+    "dag",
+    "timing-wheel",
+    "patience-diff",
+    "jane-street",
+    "quantitative-finance",
+    "dataflow",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "mypy>=1.10",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+stabilize = "stabilize.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ohhyeongeun/stabilize"
+Repository = "https://github.com/ohhyeongeun/stabilize"
+Issues = "https://github.com/ohhyeongeun/stabilize/issues"
+Documentation = "https://github.com/ohhyeongeun/stabilize#readme"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/stabilize"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unreachable = true
+pretty = true
+mypy_path = "src"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["src", "tests", "examples"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/stabilize/trace.py" = ["E501"]
