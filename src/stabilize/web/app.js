@@ -17,6 +17,8 @@ let l3State = null;
 let wheelState = null;
 let alertsState = null;
 let corralState = null;
+let cookState = null;
+let mementoState = null;
 let diffState = null;
 let benchState = null;
 let selectedCycleIdx = 0;
@@ -151,6 +153,8 @@ function applyLanguage(lang) {
   if (wheelState) renderWheel(wheelState);
   if (alertsState) renderAlerts(alertsState);
   if (corralState) renderCorral(corralState);
+  if (cookState) renderCook(cookState);
+  if (mementoState) renderMemento(mementoState);
   if (diffState) renderDiffResult(diffState);
   if (benchState) renderBenchResult(benchState);
 }
@@ -1612,6 +1616,224 @@ function initLiveTab() {
   updateLiveStreamControls();
 }
 
+/* ---------------- Tab 7: Cook DRF & Memento / FastFreeze (Two Sigma) ---------------- */
+
+function renderCook(data) {
+  cookState = data;
+  const u = data.utilization;
+  const c = data.counts;
+  const kpis = [
+    [t("cook.kpiUtil"), `${u.cpu_pct}% / ${u.mem_pct}% / ${u.gpu_pct}%`, "accent-cobalt"],
+    [t("cook.kpiTick"), `#${data.now_tick}`, ""],
+    [t("cook.kpiRunWait"), `${c.running} / ${c.waiting}`, "accent-emerald"],
+    [t("cook.kpiPreempt"), String(c.preemptions), c.preemptions > 0 ? "accent-amber" : ""],
+  ];
+  document.getElementById("cook-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+
+  document.getElementById("cook-note").textContent = formatServerNote(data);
+
+  document.getElementById("cook-fairness").innerHTML = (data.users || [])
+    .map(
+      (usr) =>
+        `<div class="wheel-level-row"><div class="wheel-level-head">` +
+        `<strong class="mono">${escapeHtml(usr.user)}</strong>` +
+        `<span class="mono">DRF ${usr.drf_pct}% · ${usr.cpus}c / ${usr.mem_gb}G / ${usr.gpus}g</span></div>` +
+        `<div class="progress-track"><div class="progress-fill" style="width:${Math.max(usr.drf_pct > 0 ? 4 : 0, Math.min(100, usr.drf_pct))}%"></div></div></div>`
+    )
+    .join("");
+
+  document.getElementById("cook-jobs-body").innerHTML = (data.jobs || [])
+    .map((j) => {
+      const badgeCls =
+        j.status === "running"
+          ? "badge-ok"
+          : j.status === "preempted"
+            ? "badge-firing"
+            : j.status === "waiting"
+              ? "badge-pending"
+              : "badge-cached";
+      return (
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(j.job_id)}<br><span class="muted">${escapeHtml(j.name)}</span></th>` +
+        `<td class="mono">${escapeHtml(j.user)}</td>` +
+        `<td class="mono">${j.cpus}c/${j.mem_gb}G/${j.gpus}g</td>` +
+        `<td class="mono">${j.priority}</td>` +
+        `<td class="mono">${j.remaining_ticks}/${j.duration_ticks}</td>` +
+        `<td><span class="badge ${badgeCls}">${escapeHtml(t(`cook.status.${j.status}`))}</span></td>` +
+        `</tr>`
+      );
+    })
+    .join("");
+
+  const pEl = document.getElementById("cook-preempt-log");
+  if (!data.preemptions || !data.preemptions.length) {
+    pEl.innerHTML = `<div class="muted">${escapeHtml(t("cook.noPreempt"))}</div>`;
+  } else {
+    pEl.innerHTML = data.preemptions
+      .map(
+        (ev) =>
+          `<div class="fired-row">${escapeHtml(
+            t("cook.preemptEntry", {
+              tick: ev.tick,
+              oldId: ev.preempted_job_id,
+              oldUser: ev.preempted_user,
+              oldDrf: (ev.preempted_user_drf * 100).toFixed(1),
+              newId: ev.incoming_job_id,
+              newUser: ev.incoming_user,
+              newDrf: (ev.incoming_user_drf * 100).toFixed(1),
+            })
+          )}</div>`
+      )
+      .join("");
+  }
+}
+
+function initCookTab() {
+  document.getElementById("cook-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const payload = {
+      action: "submit",
+      user: document.getElementById("ck-user").value,
+      name: document.getElementById("ck-name").value,
+      cpus: Number(document.getElementById("ck-cpus").value),
+      mem_gb: Number(document.getElementById("ck-mem").value),
+      gpus: Number(document.getElementById("ck-gpus").value),
+      priority: Number(document.getElementById("ck-prio").value),
+      duration_ticks: 4,
+    };
+    const data = await apiFetch("/api/cook", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    renderCook(data);
+    announce(formatServerNote(data));
+  });
+
+  document.querySelectorAll("[data-cook-action]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.getAttribute("data-cook-action");
+      const data = await apiFetch("/api/cook", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      renderCook(data);
+      announce(formatServerNote(data));
+    });
+  });
+}
+
+function renderMemento(data) {
+  mementoState = data;
+  const st = data.stats;
+  const out = data.outputs;
+  const kpis = [
+    [
+      t("memento.kpiVal"),
+      `$${Number(out.fair_val).toLocaleString()} / ${Number(out.alpha_score).toLocaleString()}`,
+      "accent-cobalt",
+    ],
+    [t("memento.kpiHitRate"), `${st.hit_rate_pct}% (${st.hits}/${st.hits + st.misses})`, "accent-emerald"],
+    [t("memento.kpiCache"), String(st.cached_entries), ""],
+    [t("memento.kpiCps"), String(st.checkpoints_count), "accent-amber"],
+  ];
+  document.getElementById("memento-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+
+  document.getElementById("memento-note").textContent = formatServerNote(data);
+  document.getElementById("mem-spot").value = String(data.inputs.spot);
+  document.getElementById("mem-vol").value = String(data.inputs.vol);
+  document.getElementById("mem-weight").value = String(data.inputs.alpha_w);
+
+  const cpsBody = document.getElementById("memento-cps-body");
+  cpsBody.innerHTML = (data.checkpoints || [])
+    .map(
+      (cp) =>
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(cp.checkpoint_id)}</th>` +
+        `<td>${escapeHtml(cp.label)}</td>` +
+        `<td class="mono muted">${escapeHtml(cp.digest.slice(0, 10))}</td>` +
+        `<td><button type="button" class="btn-mini" data-restore-cp="${escapeHtml(cp.checkpoint_id)}">${escapeHtml(t("memento.restoreBtn"))}</button></td>` +
+        `</tr>`
+    )
+    .join("");
+
+  cpsBody.querySelectorAll("[data-restore-cp]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const cid = btn.getAttribute("data-restore-cp");
+      const next = await apiFetch("/api/memento", {
+        method: "POST",
+        body: JSON.stringify({ action: "restore", checkpoint_id: cid }),
+      });
+      renderMemento(next);
+      announce(formatServerNote(next));
+    });
+  });
+
+  document.getElementById("memento-prov-body").innerHTML = (data.provenance || [])
+    .map(
+      (r) =>
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(r.fn_name)}@${escapeHtml(r.version)}</th>` +
+        `<td class="mono muted">${escapeHtml(r.digest.slice(0, 12))}</td>` +
+        `<td><span class="badge ${r.cache_hit ? "badge-ok" : "badge-changed"}">${escapeHtml(r.cache_hit ? t("memento.hit") : t("memento.miss"))}</span></td>` +
+        `<td class="mono">${r.duration_us} µs</td>` +
+        `</tr>`
+    )
+    .join("");
+
+  document.getElementById("memento-patdiff").textContent = data.patdiff || t("memento.noDiff");
+}
+
+function initMementoTab() {
+  document.getElementById("memento-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const payload = {
+      action: "evaluate",
+      spot: Number(document.getElementById("mem-spot").value),
+      vol: Number(document.getElementById("mem-vol").value),
+      alpha_w: Number(document.getElementById("mem-weight").value),
+    };
+    const data = await apiFetch("/api/memento", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    renderMemento(data);
+    announce(formatServerNote(data));
+  });
+
+  document.getElementById("fastfreeze-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const label = document.getElementById("ff-label").value;
+    const data = await apiFetch("/api/memento", {
+      method: "POST",
+      body: JSON.stringify({ action: "freeze", label }),
+    });
+    renderMemento(data);
+    announce(formatServerNote(data));
+  });
+
+  document.querySelectorAll("[data-memento-action]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.getAttribute("data-memento-action");
+      const data = await apiFetch("/api/memento", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      renderMemento(data);
+      announce(formatServerNote(data));
+    });
+  });
+}
+
 /* ---------------- Bootstrap ---------------- */
 
 async function bootstrap() {
@@ -1625,6 +1847,8 @@ async function bootstrap() {
   initWheelTab();
   initAlertsTab();
   initCorralTab();
+  initCookTab();
+  initMementoTab();
   initDiffTab();
   initBenchTab();
 
@@ -1634,16 +1858,20 @@ async function bootstrap() {
     renderPortfolio(pData);
     updateExportLinks();
 
-    const [bData, l3Data, wData, alData] = await Promise.all([
+    const [bData, l3Data, wData, alData, ckData, memData] = await Promise.all([
       apiFetch("/api/orderbook"),
       apiFetch("/api/l3book"),
       apiFetch("/api/wheel"),
       apiFetch("/api/alerts"),
+      apiFetch("/api/cook"),
+      apiFetch("/api/memento"),
     ]);
     renderOrderBook(bData);
     renderL3Book(l3Data);
     renderWheel(wData);
     renderAlerts(alData);
+    renderCook(ckData);
+    renderMemento(memData);
 
     await Promise.all([runCorralSimulation(), runPatdiff()]);
 

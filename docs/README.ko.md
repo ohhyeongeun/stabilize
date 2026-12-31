@@ -8,15 +8,15 @@
 
 [English](../README.md) · **한국어** · [简体中文](README.zh-CN.md)
 
-**Python용 글리치-프리 자가조정 증분 연산(Self-Adjusting Computation) 엔진** — 동적 증분 DAG, 차분 전파 L2/L3 오더북(`IncrMap` · `L3BookBuilder`), 계층형 타이밍 휠(`TimingWheel`), 타입 안전 Python Alert DSL · 메타 알람, 결정론적 구조적 동시성(`corral`), Patience Diff, 스냅샷 기대치 테스트, Perfetto/Speedscope/VCD/HTML 프로파일링 및 7-탭 인터랙티브 웹 워크벤치를 제공합니다.
+**Python용 글리치-프리 자가조정 증분 연산(Self-Adjusting Computation) 엔진** — 동적 증분 DAG, 차분 전파 L2/L3 오더북(`IncrMap` · `L3BookBuilder`), 계층형 타이밍 휠(`TimingWheel`), 타입 안전 Python Alert DSL · 메타 알람, 결정론적 구조적 동시성(`corral`), 지배 자원 공정성 스케줄러(`Cook` DRF), SHA-256 내용 주소 프로비넌스 캐시 · FastFreeze 체크포인트(`memento`), 맥락 진단 단언(`marbles`), Patience Diff, 스냅샷 기대치 테스트, 실시간 금융 API 스트리밍, Perfetto/Speedscope/VCD/HTML 프로파일링 및 9-탭 인터랙티브 웹 워크벤치를 제공합니다.
 
-[Jane Street (`github.com/janestreet`)](https://github.com/janestreet)과 [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading)의 오픈소스 엔지니어링 철학을 통합하여, **외부 런타임 의존성 0개**의 순수 엄격 타입 Python 3.10+로 구현했습니다.
+[Jane Street (`github.com/janestreet`)](https://github.com/janestreet), [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading), [Two Sigma (`github.com/twosigma`)](https://github.com/twosigma)의 오픈소스 엔지니어링 철학을 통합하여, **외부 런타임 의존성 0개**의 순수 엄격 타입 Python 3.10+로 구현했습니다.
 
 ---
 
 ## 라이브 인터랙티브 웹 워크벤치
 
-브라우저에서 실제 Python `stabilize` 엔진과 [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub)의 무인증 공식 금융 API 실시간 스트림이 구동되는 8개 워크벤치(한국어·영어·중국어 실시간 전환 지원)를 바로 체험해 볼 수 있습니다:
+브라우저에서 실제 Python `stabilize` 엔진과 [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub)의 무인증 공식 금융 API 실시간 스트림이 구동되는 9개 워크벤치(한국어·영어·중국어 실시간 전환 지원)를 바로 체험해 볼 수 있습니다:
 
 - **라이브 사이트:** https://stabilize-workbench-4t5wmjiylq-de.a.run.app/?lang=ko
 
@@ -26,12 +26,13 @@
 4. **타이밍 휠 · 가상 시계**: 다계층 휠 슬롯 점유 시각화, $O(1)$ 알람 등록/취소 및 시간 전진 발화 로그
 5. **Alert DSL · 메타 알람**: 타입 안전 Python 표현식을 MetricsQL + 증분 DAG로 컴파일(`for_cycles` 히스테리시스) 및 플래핑·알림 폭주 메타 알람 감시
 6. **구조적 동시성 (`Corral`)**: `TimingWheel` 가상 틱 기반 `any_of` 게이트웨이 레이스, 자동 형제 태스크 취소(누수 0건), 실시간 SVG 간트 타임라인
-7. **Patience Diff 비교기**: 유일행 LIS 앵커 정렬 및 단어 단위 세분화 비교기
-8. **실시간 벤치마크**: 증분 엔진 vs 전체 재계산 속도를 서버에서 실시간 측정
+7. **공정 스케줄러 · 프로비넌스 (`Cook` · `Memento` · `FastFreeze`)**: CPU/RAM/GPU 지배 자원 공정성(DRF) 스케줄링·선점 시뮬레이터, SHA-256 내용 주소 메모이제이션(진동 입력 캐시 적중), FastFreeze DAG 체크포인트 동결/복원 및 Patience Diff 롤백 비교
+8. **Patience Diff 비교기**: 유일행 LIS 앵커 정렬 및 단어 단위 세분화 비교기
+9. **실시간 벤치마크**: 증분 엔진 vs 전체 재계산 속도를 서버에서 실시간 측정
 
 ---
 
-## `github.com/janestreet` & `github.com/hudson-trading` 아키텍처 계보
+## `github.com/janestreet`, `github.com/hudson-trading` & `github.com/twosigma` 아키텍처 계보
 
 ### Jane Street (`github.com/janestreet`)
 
@@ -51,6 +52,14 @@
 | [`alerts.py`](../src/stabilize/alerts.py) | [`hudson-trading/heracles-ql`](https://github.com/hudson-trading/heracles-ql) | 타입 안전 Python Alerting DSL (`Metric`, `abs`, `rolling_avg`, `delta`), MetricsQL 렌더링, `for_cycles` 히스테리시스 DAG 컴파일 및 플래핑/폭주 감시 메타 알람 |
 | [`corral.py`](../src/stabilize/corral.py) | [`hudson-trading/corral`](https://github.com/hudson-trading/corral) | `TimingWheel` 가상 시계 위 결정론적 구조적 동시성 (`Scheduler`, `sleep_for`, `all_of`, `any_of`, `most_of`), 자동 형제 취소 및 제로 누수 보장 |
 | [`trace.py`](../src/stabilize/trace.py) (`export_speedscope`, `export_vcd`) | [`hudson-trading/chronon`](https://github.com/hudson-trading/chronon) & [`wavetools`](https://github.com/hudson-trading/wavetools) | Speedscope JSON (`speedscope.app`) 및 GTKWave/`wavetools` 호환 IEEE 1364 `.vcd` 하드웨어 파형 내보내기 |
+
+### Two Sigma (`github.com/twosigma`)
+
+| `stabilize` 모듈 | Two Sigma 영감 | 핵심 알고리즘 |
+|---|---|---|
+| [`cook.py`](../src/stabilize/cook.py) | [`twosigma/Cook`](https://github.com/twosigma/Cook) | 지배 자원 공정성(DRF) 다중 자원 스케줄러 (`CookScheduler`, CPU/RAM/GPU `ResourcePool`), 최저 지배 점유율 사용자 우선 배정 및 고우선순위 작업 선점(preemption)으로 헤드오브라인 기아 방지 |
+| [`memento.py`](../src/stabilize/memento.py) | [`twosigma/memento`](https://github.com/twosigma/memento), [`uberjob`](https://github.com/twosigma/uberjob) & [`fastfreeze`](https://github.com/twosigma/fastfreeze) | 정규화 SHA-256 `(함수명, 버전, 입력)` 내용 주소 프로비넌스 캐시 (`MementoStore`, `memento_map`, `memento_map2`, 선택적 JSON 디스크 영속화) 및 `CheckpointManager` (`freeze` / `restore` + Patience Diff) |
+| [`marbles.py`](../src/stabilize/marbles.py) | [`twosigma/marbles`](https://github.com/twosigma/marbles) | `Note` · `Context` · `Expected`/`Actual` · 자동 Patience Diff를 결합한 맥락 진단 단언 (`assert_marble`, `assert_dag_invariant`, `MarbleAssertionError`) |
 
 ---
 

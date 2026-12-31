@@ -206,6 +206,53 @@ def test_webapp_end_to_end_endpoints() -> None:
         assert race["cancelled_tasks"] == 2
         assert race["leaked_tasks"] == 0
 
+        # Two Sigma Cook DRF Fair Scheduler API
+        st, _, ck0_raw = _req(base, "/api/cook", session_id=sid)
+        ck0 = json.loads(ck0_raw)
+        assert st == 200 and ck0["utilization"]["cpu_pct"] == 100.0
+
+        st, _, ck1_raw = _req(
+            base,
+            "/api/cook",
+            method="POST",
+            payload={"action": "urgent_preempt"},
+            session_id=sid,
+        )
+        ck1 = json.loads(ck1_raw)
+        assert st == 200 and ck1["counts"]["preemptions"] >= 1
+        assert ck1["note_key"] == "note.cook.preempted"
+
+        # Two Sigma Memento Provenance & FastFreeze Checkpoint API
+        st, _, mem0_raw = _req(base, "/api/memento", session_id=sid)
+        mem0 = json.loads(mem0_raw)
+        assert st == 200 and mem0["stats"]["checkpoints_count"] == 1
+
+        st, _, mem1_raw = _req(
+            base, "/api/memento", method="POST", payload={"action": "oscillate"}, session_id=sid
+        )
+        mem1 = json.loads(mem1_raw)
+        assert st == 200 and mem1["stats"]["hits"] >= 2
+
+        st, _, mem2_raw = _req(
+            base,
+            "/api/memento",
+            method="POST",
+            payload={"action": "evaluate", "spot": 212.0, "vol": 0.30, "alpha_w": 1.5},
+            session_id=sid,
+        )
+        assert st == 200 and json.loads(mem2_raw)["inputs"]["spot"] == 212.0
+
+        st, _, mem3_raw = _req(
+            base,
+            "/api/memento",
+            method="POST",
+            payload={"action": "restore", "checkpoint_id": "ff-001"},
+            session_id=sid,
+        )
+        mem3 = json.loads(mem3_raw)
+        assert st == 200 and mem3["inputs"]["spot"] == 190.0
+        assert "restored:ff-001" in mem3["patdiff"]
+
         # TimingWheel API
         st, _, w0_raw = _req(base, "/api/wheel", session_id=sid)
         assert st == 200 and json.loads(w0_raw)["scheduled_count"] == 5

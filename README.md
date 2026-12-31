@@ -8,15 +8,15 @@
 
 **English** · [한국어](docs/README.ko.md) · [简体中文](docs/README.zh-CN.md)
 
-**Glitch-free self-adjusting computation for Python** — dynamic incremental DAGs, diff-propagating L2/L3 order books, hierarchical timing wheels, typed Python Alert DSL & Meta-Alerts, deterministic structured concurrency, Patience Diff, expect-testing, and Perfetto/Speedscope/VCD/HTML traces.
+**Glitch-free self-adjusting computation for Python** — dynamic incremental DAGs, diff-propagating L2/L3 order books, hierarchical timing wheels, typed Python Alert DSL & Meta-Alerts, deterministic structured concurrency, Dominant Resource Fairness (DRF) job scheduling, SHA-256 content-addressed provenance caching & FastFreeze checkpoints, contextual diagnostics, Patience Diff, expect-testing, live financial API streaming, and Perfetto/Speedscope/VCD/HTML traces.
 
-Designed from the open-source engineering architectures of [Jane Street (`github.com/janestreet`)](https://github.com/janestreet) and [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading), and engineered in pure, strictly typed Python 3.10+ with **zero runtime dependencies**.
+Designed from the open-source engineering architectures of [Jane Street (`github.com/janestreet`)](https://github.com/janestreet), [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading), and [Two Sigma (`github.com/twosigma`)](https://github.com/twosigma), and engineered in pure, strictly typed Python 3.10+ with **zero runtime dependencies**.
 
 ---
 
-## Lineage from `github.com/janestreet` & `github.com/hudson-trading`
+## Lineage from `github.com/janestreet`, `github.com/hudson-trading` & `github.com/twosigma`
 
-Jane Street and Hudson River Trading (HRT) open-sourced complementary high-assurance quantitative systems libraries built around strict topological invariants, zero-glitch incremental propagation, deterministic concurrency, typed observability, and low-overhead profiling. `stabilize` brings both lineages together in a single composable Python library:
+Jane Street, Hudson River Trading (HRT), and Two Sigma open-sourced complementary high-assurance quantitative systems libraries built around strict topological invariants, zero-glitch incremental propagation, deterministic concurrency, typed observability, fair multi-resource compute scheduling, content-addressed memoization, and contextual testing. `stabilize` unifies all three lineages in a single composable Python library:
 
 ### Jane Street (`github.com/janestreet`)
 
@@ -36,6 +36,14 @@ Jane Street and Hudson River Trading (HRT) open-sourced complementary high-assur
 | [`stabilize.alerts`](src/stabilize/alerts.py) | [`hudson-trading/heracles-ql`](https://github.com/hudson-trading/heracles-ql) | Typed Python Alerting DSL (`Metric`, `abs()`, `rolling_avg()`, `delta()`, `&`/`|`/`~`) rendering MetricsQL expressions and compiling directly into `State` DAG nodes with `for_cycles` hysteresis + `compile_meta_alerts` detecting flapping & alert storms. |
 | [`stabilize.corral`](src/stabilize/corral.py) | [`hudson-trading/corral`](https://github.com/hudson-trading/corral) | Deterministic structured concurrency (`Scheduler`, `sleep_for`, `all_of`, `any_of`, `most_of`) running on `TimingWheel` virtual ticks with zero wall-clock sleeps and automatic sibling cancellation (zero leaked tasks). |
 | [`stabilize.trace`](src/stabilize/trace.py) (`export_speedscope`, `export_vcd`) | [`hudson-trading/chronon`](https://github.com/hudson-trading/chronon) & [`hudson-trading/wavetools`](https://github.com/hudson-trading/wavetools) | Multi-format trace export to Speedscope JSON (`speedscope.app`) and IEEE 1364 `.vcd` hardware waveforms viewable in GTKWave / `wavetools`. |
+
+### Two Sigma (`github.com/twosigma`)
+
+| `stabilize` Module | Two Sigma Inspiration | Core Algorithmic Idea |
+|---|---|---|
+| [`stabilize.cook`](src/stabilize/cook.py) | [`twosigma/Cook`](https://github.com/twosigma/Cook) | Dominant Resource Fairness (DRF) multi-resource scheduler (`CookScheduler`, `ResourcePool` CPU/RAM/GPU) allocating cluster capacity by lowest user dominant share with intelligent DRF preemption preventing head-of-line starvation. |
+| [`stabilize.memento`](src/stabilize/memento.py) | [`twosigma/memento`](https://github.com/twosigma/memento), [`twosigma/uberjob`](https://github.com/twosigma/uberjob) & [`twosigma/fastfreeze`](https://github.com/twosigma/fastfreeze) | SHA-256 content-addressed provenance cache (`MementoStore`, `memento_map`, `memento_map2` with optional JSON disk store) eliminating redundant recomputes on oscillating inputs, paired with `CheckpointManager` (`freeze` / `restore` with Patience Diff). |
+| [`stabilize.marbles`](src/stabilize/marbles.py) | [`twosigma/marbles`](https://github.com/twosigma/marbles) | Contextual failure diagnostics (`assert_marble`, `assert_dag_invariant`, `MarbleAssertionError`) enriching test and invariant failures with human-readable `Note`, structured `Context`, `Expected`/`Actual` values, and Patience Diffs. |
 
 ---
 
@@ -234,7 +242,7 @@ Speedup on both the Portfolio DAG and `IncrMap` benchmarks grows linearly ($O(N 
 
 ## Interactive Web Workbench & Live Financial APIs
 
-Try the live 8-tab interactive web workbench directly in your browser (running the live Python `stabilize` engine connected to real zero-key public financial APIs from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) via Server-Sent Events):
+Try the live 9-tab interactive web workbench directly in your browser (running the live Python `stabilize` engine connected to real zero-key public financial APIs from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) via Server-Sent Events):
 
 - **Live Site:** https://stabilize-workbench-4t5wmjiylq-de.a.run.app
 - **Live Zero-Key Upstream Feeds (`stabilize.feeds`):**
@@ -245,7 +253,7 @@ Try the live 8-tab interactive web workbench directly in your browser (running t
 Or launch the exact same zero-dependency web workbench or live CLI locally:
 
 ```bash
-# Start the 8-tab interactive web workbench (Live API Feed SSE, DAG, L2/L3 Book, Timing Wheel, Alert DSL, Corral, Patience Diff, Benchmarks)
+# Start the 9-tab interactive web workbench (Live API Feed SSE, DAG, L2/L3 Book, Timing Wheel, Alert DSL, Corral, Fair Scheduler & Provenance, Patience Diff, Benchmarks)
 stabilize serve --port 8080
 
 # Stream real-time open-data-api-hub feeds into stabilize right in your terminal
@@ -288,7 +296,7 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for a deep dive into the internal data 
 
 ## Acknowledgments
 
-Inspired by the open-source engineering of [Jane Street](https://github.com/janestreet) (`incremental`, `incr_map`, `core`, `magic-trace`, `patdiff`, `ppx_expect`) and [Hudson River Trading](https://github.com/hudson-trading) (`wwhrt-bookbuilder-workshop`, `heracles-ql`, `corral`, `chronon`, `wavetools`). `stabilize` is an independent clean-room Python implementation and is not affiliated with or endorsed by Jane Street or Hudson River Trading.
+Inspired by the open-source engineering of [Jane Street](https://github.com/janestreet) (`incremental`, `incr_map`, `core`, `magic-trace`, `patdiff`, `ppx_expect`), [Hudson River Trading](https://github.com/hudson-trading) (`wwhrt-bookbuilder-workshop`, `heracles-ql`, `corral`, `chronon`, `wavetools`), [Two Sigma](https://github.com/twosigma) (`Cook`, `memento`, `uberjob`, `fastfreeze`, `marbles`), and real-time public financial data connectors from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub). `stabilize` is an independent clean-room Python implementation and is not affiliated with or endorsed by Jane Street, Hudson River Trading, or Two Sigma.
 
 ## License
 

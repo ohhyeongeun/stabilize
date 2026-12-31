@@ -5,6 +5,18 @@ All notable changes to `stabilize` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-31
+
+### Added
+- **Content-Addressed Provenance Cache & FastFreeze Checkpoints (`stabilize.memento`)** inspired by `twosigma/memento`, `twosigma/uberjob`, and `twosigma/fastfreeze`:
+  - `MementoStore`, `ProvenanceRecord`, `compute_digest`, `memento_map`, and `memento_map2` memoizing expensive incremental computations by canonical SHA-256 `(fn_name, fn_version, inputs)` provenance digests (supporting optional JSON disk persistence and instant zero-recompute cache hits on oscillating inputs).
+  - `FastFreezeCheckpoint` & `CheckpointManager` (`freeze`, `restore`, `diff_checkpoints`) serializing live DAG variable states and provenance digests into portable JSON snapshots with Patience Diff rollback reports.
+- **Dominant Resource Fairness Multi-Resource Scheduler (`stabilize.cook`)** inspired by `twosigma/Cook`:
+  - `CookScheduler`, `ResourcePool` (CPU/RAM/GPU), `CookJob`, `JobStatus`, and `PreemptionEvent` scheduling research/compute jobs strictly by lowest user dominant share (`max(cpu/cap, mem/cap, gpu/cap)`), with intelligent DRF preemption preventing head-of-line starvation when high-priority low-share users submit urgent jobs.
+- **Contextual Diagnostics & DAG Invariant Assertions (`stabilize.marbles`)** inspired by `twosigma/marbles`:
+  - `MarbleAssertionError`, `assert_marble`, `assert_dag_invariant`, and `format_marble_failure` enriching assertion failures with human-readable `Note`, structured `Context`, `Expected`/`Actual` snapshots, and automatic Patience Diffs.
+- **9-Tab Multilingual Web Workbench (`stabilize.webapp`)**: added `CookWorkbench` (`GET/POST /api/cook`) and `MementoWorkbench` (`GET/POST /api/memento`), plus the interactive **Fair Scheduler & Provenance** tab across English, Korean (`한국어`), and Simplified Chinese (`简体中文`).
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

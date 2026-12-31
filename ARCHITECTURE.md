@@ -1,6 +1,6 @@
 # Architecture & Algorithmic Invariants
 
-This document details the internal algorithms and structural invariants of `stabilize`, modeled after Jane Street's [`incremental`](https://github.com/janestreet/incremental), [`incr_map`](https://github.com/janestreet/incr_map), [`core`](https://github.com/janestreet/core) (`Timing_wheel`), and [`patdiff`](https://github.com/janestreet/patdiff), and upgraded with Hudson River Trading's [`wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop), [`heracles-ql`](https://github.com/hudson-trading/heracles-ql), [`corral`](https://github.com/hudson-trading/corral), [`chronon`](https://github.com/hudson-trading/chronon), and [`wavetools`](https://github.com/hudson-trading/wavetools).
+This document details the internal algorithms and structural invariants of `stabilize`, modeled after Jane Street's [`incremental`](https://github.com/janestreet/incremental), [`incr_map`](https://github.com/janestreet/incr_map), [`core`](https://github.com/janestreet/core) (`Timing_wheel`), and [`patdiff`](https://github.com/janestreet/patdiff), upgraded with Hudson River Trading's [`wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop), [`heracles-ql`](https://github.com/hudson-trading/heracles-ql), [`corral`](https://github.com/hudson-trading/corral), [`chronon`](https://github.com/hudson-trading/chronon), and [`wavetools`](https://github.com/hudson-trading/wavetools), live zero-key financial API connectors from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub), and Two Sigma's [`Cook`](https://github.com/twosigma/Cook), [`memento`](https://github.com/twosigma/memento) / [`uberjob`](https://github.com/twosigma/uberjob), [`fastfreeze`](https://github.com/twosigma/fastfreeze), and [`marbles`](https://github.com/twosigma/marbles).
 
 ---
 
@@ -131,4 +131,42 @@ Extending Jane Street's `magic-trace` flight-recorder model with Hudson River Tr
 
 - **Speedscope JSON (`export_speedscope`)**: encodes stabilization cycles and individual height-ordered node evaluations into Speedscope's `evented` profile schema (`O`/`C` frame events) with microsecond precision.
 - **IEEE 1364 VCD Waveform (`export_vcd`)**: maps cycle numbers, total recomputed/cutoff counters, and per-node 2-bit evaluation pulses (`changed` / `cutoff` / `idle`) onto standard VCD signals viewable in GTKWave or `wavetools`.
+
+---
+
+## 11. Real-Time Financial & Macro Feeds (`feeds`)
+
+Integrated directly from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) using only Python's standard `urllib.request`, `stabilize.feeds` wires zero-key public financial APIs into a live incremental DAG:
+
+- **`SharedMacroCache`**: caches low-frequency official central bank benchmarks (NY Fed EFFR, ECB `USD/KRW`/`USD/JPY`/`EUR/USD` FX & Eurozone AAA 10Y spot yield, Bank of Canada `USD/CAD`) across sessions with a 600-second TTL, keeping per-tick latency around ~350 ms for live exchange polls.
+- **Strict No-Fabrication Contract**: regional upstream blocks (e.g., Binance HTTP 451) or transient network errors are surfaced transparently as structured status metadata rather than zero-filled.
+- **`LiveMarketFeedEngine`**: diffs incoming Deribit L2 order book snapshots into `MapVar` ($O(|\Delta|)$ delta propagation), gates spot updates through configurable epsilon `Cutoff`, switches dynamic `bind` volatility regimes on live options ATM IV, prices live Black-Scholes Greeks in both USD and live ECB KRW, evaluates compiled Alert DSL rules, and streams JSON snapshots over HTTP/1.1 Server-Sent Events (`GET /api/live/stream`) while releasing session locks between ticks.
+
+---
+
+## 12. Content-Addressed Provenance & FastFreeze Checkpoints (`memento`)
+
+Modeled after Two Sigma's [`memento`](https://github.com/twosigma/memento), [`uberjob`](https://github.com/twosigma/uberjob), and [`fastfreeze`](https://github.com/twosigma/fastfreeze), `stabilize.memento` extends per-node stabilization memory into a persistent, content-addressed cache and checkpointing layer:
+
+- **Canonical SHA-256 Provenance Digests (`compute_digest`)**: deterministically serializes `(fn_name, fn_version, inputs)` (recursively canonicalizing dicts, lists, tuples, floats, and dataclasses) into a SHA-256 key.
+- **`MementoStore` + `memento_map` / `memento_map2`**: wraps incremental DAG transforms so that when inputs oscillate back to previously observed values — or when a new process reloads an optional JSON disk cache — downstream computations return the cached output in $O(1)$ without re-executing the expensive user function, while recording full `ProvenanceRecord` lineage metadata.
+- **`CheckpointManager` (`FastFreezeCheckpoint`)**: freezes named `State` variables and active provenance digests into portable JSON snapshots (`freeze`), computes structural diffs between checkpoints (`diff_checkpoints`), and restores live DAG variables atomically (`restore`) with an inline Patience Diff report.
+
+---
+
+## 13. Dominant Resource Fairness Multi-Resource Scheduler (`cook`)
+
+Inspired by Two Sigma's [`Cook`](https://github.com/twosigma/Cook) fair-share batch scheduler, `stabilize.cook` implements multi-resource Dominant Resource Fairness (DRF) over heterogeneous `(cpu, mem_gb, gpu)` clusters:
+
+- **Dominant Share Allocation**: for each user $u$ with running allocation $(c_u, m_u, g_u)$ on a cluster of capacity $(C, M, G)$, the dominant share is $s_u = \max(c_u / C, m_u / M, g_u / G)$. Pending jobs are dispatched greedily to the user with the lowest dominant share, breaking ties by priority and submission order.
+- **Intelligent DRF Preemption**: when a high-priority, low-share user submits an urgent job that cannot fit in free capacity, `CookScheduler` identifies lower-priority running jobs belonging to users with strictly higher dominant share, preempts the minimal set needed to free CPU/RAM/GPU headroom, dispatches the urgent job, and automatically re-queues preempted jobs as `PREEMPTED` so they resume cleanly once capacity frees up — preventing head-of-line starvation.
+
+---
+
+## 14. Contextual Failure Diagnostics (`marbles`)
+
+Inspired by Two Sigma's [`marbles`](https://github.com/twosigma/marbles), `stabilize.marbles` replaces opaque `AssertionError` tracebacks with structured diagnostic blocks:
+
+- `assert_marble(condition, note=..., context=..., expected=..., actual=...)` and `assert_dag_invariant(state, note=..., context=...)` raise `MarbleAssertionError` containing the human-readable **Note** (domain rationale), sorted **Context** key-value pairs, **Expected** vs. **Actual** snapshots, and an automatic `patdiff` block whenever string or structured outputs diverge.
+
 

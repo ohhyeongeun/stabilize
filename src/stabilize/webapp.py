@@ -32,6 +32,7 @@ from stabilize.alerts import (
 from stabilize.bookbuilder import L3BookBuilder, Side
 from stabilize.cli import OptionGreeks, bs_greeks, run_benchmarks
 from stabilize.clock import Clock
+from stabilize.cook import CookScheduler, ResourcePool
 from stabilize.corral import simulate_gateway_race
 from stabilize.cutoff import Cutoff
 from stabilize.engine import Incr, Observer, State, Var
@@ -44,6 +45,7 @@ from stabilize.feeds import (
     http_get_json,
 )
 from stabilize.incr_map import MapVar
+from stabilize.memento import CheckpointManager, MementoStore, memento_map2
 from stabilize.patdiff import DiffOp, format_patdiff, patience_diff, refine_words
 from stabilize.timing_wheel import Alarm, TimingWheel
 from stabilize.trace import Tracer, export_dot, export_speedscope, export_vcd
@@ -962,6 +964,259 @@ class AlertDSLWorkbench:
         }
 
 
+class CookWorkbench:
+    """Interactive Two Sigma Cook DRF Fair Scheduler & Preemption workbench."""
+
+    def __init__(self) -> None:
+        self.scheduler = CookScheduler(ResourcePool(cpus=32.0, mem_gb=128.0, gpus=8))
+        self.scheduler.submit(
+            user="quant-alpha",
+            name="sp500-factor-backtest",
+            cpus=12.0,
+            mem_gb=48.0,
+            gpus=3,
+            priority=40,
+            duration_ticks=6,
+        )
+        self.scheduler.submit(
+            user="quant-alpha",
+            name="tick-replay-sweep",
+            cpus=12.0,
+            mem_gb=48.0,
+            gpus=3,
+            priority=30,
+            duration_ticks=7,
+        )
+        self.scheduler.submit(
+            user="ml-research",
+            name="orderflow-transformer",
+            cpus=8.0,
+            mem_gb=32.0,
+            gpus=2,
+            priority=60,
+            duration_ticks=5,
+        )
+        self.last_note = (
+            "Initialized 32-CPU / 128GB / 8-GPU cluster at 100% utilization "
+            "(quant-alpha 75% DRF, ml-research 25% DRF)."
+        )
+        self.last_note_key = "note.cook.init"
+        self.last_note_params: dict[str, Any] = {}
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "submit"))
+        if action == "reset":
+            self.__init__()  # type: ignore[misc]
+            return self.to_dict()
+
+        if action == "step":
+            ticks = max(1, min(20, int(payload.get("ticks", 1))))
+            done = self.scheduler.step(ticks)
+            self.last_note = (
+                f"Advanced cluster clock to tick #{self.scheduler.now_tick}; "
+                f"completed {done} job(s)."
+            )
+            self.last_note_key = "note.cook.step"
+            self.last_note_params = {"tick": self.scheduler.now_tick, "done": done}
+            return self.to_dict()
+
+        before_preempts = len(self.scheduler.preemptions)
+        if action == "urgent_preempt":
+            job = self.scheduler.submit(
+                user="risk-desk",
+                name="intraday-var-stress",
+                cpus=8.0,
+                mem_gb=32.0,
+                gpus=2,
+                priority=95,
+                duration_ticks=4,
+            )
+        else:
+            job = self.scheduler.submit(
+                user=str(payload.get("user", "risk-desk")),
+                name=str(payload.get("name", "alpha-job")),
+                cpus=float(payload.get("cpus", 8.0)),
+                mem_gb=float(payload.get("mem_gb", 32.0)),
+                gpus=int(payload.get("gpus", 2)),
+                priority=int(payload.get("priority", 80)),
+                duration_ticks=int(payload.get("duration_ticks", 4)),
+            )
+
+        delta_preempts = len(self.scheduler.preemptions) - before_preempts
+        if delta_preempts > 0:
+            self.last_note = (
+                f"Dispatched {job.job_id} ({job.user}) via DRF preemption "
+                f"({delta_preempts} over-share job(s) preempted)."
+            )
+            self.last_note_key = "note.cook.preempted"
+            self.last_note_params = {
+                "jid": job.job_id,
+                "user": job.user,
+                "count": delta_preempts,
+            }
+        else:
+            self.last_note = (
+                f"Submitted {job.job_id} ({job.user}) -> status={job.status.value}."
+            )
+            self.last_note_key = "note.cook.submitted"
+            self.last_note_params = {
+                "jid": job.job_id,
+                "user": job.user,
+                "status": job.status.value,
+            }
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        out = self.scheduler.to_dict()
+        out["note"] = self.last_note
+        out["note_key"] = self.last_note_key
+        out["note_params"] = self.last_note_params
+        return out
+
+
+class MementoWorkbench:
+    """Interactive Two Sigma Memento provenance cache & FastFreeze checkpoint workbench."""
+
+    def __init__(self) -> None:
+        self.state = State()
+        self.store = MementoStore()
+        self.spot: Var[float] = self.state.var(190.0, label="mem:spot")
+        self.vol: Var[float] = self.state.var(0.22, label="mem:vol")
+        self.alpha_w: Var[float] = self.state.var(1.25, label="mem:alpha_w")
+
+        self.fair_val = memento_map2(
+            self.state,
+            self.store,
+            self.spot.watch(),
+            self.vol.watch(),
+            lambda s, v: round(bs_greeks(s, 195.0, 0.25, 0.045, v, 100.0, True).position_value, 2),
+            name="bs_call_pv",
+            version="v1",
+        )
+        self.alpha_score = memento_map2(
+            self.state,
+            self.store,
+            self.fair_val,
+            self.alpha_w.watch(),
+            lambda pv, w: round(pv * w, 2),
+            name="weighted_alpha_pv",
+            version="v1",
+        )
+        self.obs_pv = self.state.observe(self.fair_val)
+        self.obs_score = self.state.observe(self.alpha_score)
+        self.state.stabilize()
+        self.state.check_invariants()
+
+        self.checkpoints = CheckpointManager(
+            self.state,
+            {"spot": self.spot, "vol": self.vol, "alpha_w": self.alpha_w},
+        )
+        self.checkpoints.freeze("baseline")
+        self.last_diff = ""
+        self.last_note = (
+            "Initialized Memento SHA-256 provenance DAG and sealed FastFreeze baseline ff-001."
+        )
+        self.last_note_key = "note.memento.init"
+        self.last_note_params: dict[str, Any] = {}
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "evaluate"))
+        if action == "reset":
+            self.__init__()  # type: ignore[misc]
+            return self.to_dict()
+
+        if action == "freeze":
+            label = str(payload.get("label", "snapshot")).strip()[:36] or "snapshot"
+            cp = self.checkpoints.freeze(label)
+            self.last_note = f"Sealed FastFreeze checkpoint {cp.checkpoint_id} ({cp.label})."
+            self.last_note_key = "note.memento.freeze"
+            self.last_note_params = {"cid": cp.checkpoint_id, "label": cp.label}
+            return self.to_dict()
+
+        if action == "restore":
+            cid = str(payload.get("checkpoint_id", "ff-001"))
+            hits_before = self.store.hits
+            cp, diff = self.checkpoints.restore(cid)
+            new_hits = self.store.hits - hits_before
+            self.last_diff = diff
+            self.last_note = (
+                f"Restored FastFreeze {cp.checkpoint_id} ({cp.label}) — "
+                f"{new_hits} SHA-256 Memento cache hit(s)."
+            )
+            self.last_note_key = "note.memento.restore"
+            self.last_note_params = {
+                "cid": cp.checkpoint_id,
+                "label": cp.label,
+                "hits": new_hits,
+            }
+            return self.to_dict()
+
+        if action == "oscillate":
+            cur_spot = self.spot.value
+            cur_vol = self.vol.value
+            hits_before = self.store.hits
+            self.spot.set(round(cur_spot + 8.5, 2))
+            self.vol.set(round(min(0.8, cur_vol + 0.06), 4))
+            self.state.stabilize()
+            self.spot.set(cur_spot)
+            self.vol.set(cur_vol)
+            self.state.stabilize()
+            self.state.check_invariants()
+            new_hits = self.store.hits - hits_before
+            self.last_note = (
+                f"Executed A->B->A regime round-trip — return leg scored "
+                f"{new_hits} SHA-256 Memento cache hit(s)."
+            )
+            self.last_note_key = "note.memento.oscillate"
+            self.last_note_params = {"hits": new_hits}
+            return self.to_dict()
+
+        hits_before = self.store.hits
+        if "spot" in payload:
+            self.spot.set(round(float(payload["spot"]), 2))
+        if "vol" in payload:
+            self.vol.set(round(max(0.05, min(1.5, float(payload["vol"]))), 4))
+        if "alpha_w" in payload:
+            self.alpha_w.set(round(float(payload["alpha_w"]), 3))
+        self.state.stabilize()
+        self.state.check_invariants()
+        new_hits = self.store.hits - hits_before
+        self.last_note = (
+            f"Stabilized Memento DAG (cycle #{self.state.stabilization_num}, "
+            f"+{new_hits} cache hit(s))."
+        )
+        self.last_note_key = "note.memento.eval"
+        self.last_note_params = {"cycle": self.state.stabilization_num, "hits": new_hits}
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "inputs": {
+                "spot": self.spot.value,
+                "vol": self.vol.value,
+                "alpha_w": self.alpha_w.value,
+            },
+            "outputs": {
+                "fair_val": self.obs_pv.value(),
+                "alpha_score": self.obs_score.value(),
+            },
+            "stats": {
+                "hits": self.store.hits,
+                "misses": self.store.misses,
+                "hit_rate_pct": self.store.hit_rate_pct,
+                "cached_entries": len(self.store),
+                "checkpoints_count": len(self.checkpoints.checkpoints),
+                "stabilizations": self.state.stabilization_num,
+            },
+            "checkpoints": [cp.to_dict() for cp in reversed(self.checkpoints.checkpoints)],
+            "provenance": [r.to_dict() for r in reversed(self.store.history[-14:])],
+            "patdiff": self.last_diff,
+            "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
+        }
+
+
 class SessionBundle:
     """Isolated per-browser session holding live Python engine instances."""
 
@@ -978,6 +1233,8 @@ class SessionBundle:
         self.l3book = L3BookWorkbench()
         self.wheel = TimingWheelWorkbench()
         self.alerts = AlertDSLWorkbench()
+        self.cook = CookWorkbench()
+        self.memento = MementoWorkbench()
         self.live = LiveMarketFeedEngine(
             macro_cache=macro_cache,
             fetch_json=fetch_json,
@@ -1283,6 +1540,18 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, bundle.alerts.to_dict(), session_id=sid)
                 return
 
+            if path == "/api/cook":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.cook.to_dict(), session_id=sid)
+                return
+
+            if path == "/api/memento":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.memento.to_dict(), session_id=sid)
+                return
+
             if path == "/api/live/snapshot":
                 sid, bundle = sessions.get_or_create(req_sid)
                 with bundle.lock:
@@ -1386,6 +1655,20 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                     sid, bundle = sessions.get_or_create(req_sid)
                     with bundle.lock:
                         out = bundle.alerts.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/cook":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.cook.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/memento":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.memento.apply_update(body)
                     self._send_json(HTTPStatus.OK, out, session_id=sid)
                     return
 
@@ -1509,7 +1792,9 @@ def run_server(host: str | None = None, port: int | None = None) -> None:
 
 __all__ = [
     "AlertDSLWorkbench",
+    "CookWorkbench",
     "L3BookWorkbench",
+    "MementoWorkbench",
     "OrderBookWorkbench",
     "PortfolioWorkbench",
     "SessionManager",

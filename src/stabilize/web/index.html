@@ -61,6 +61,7 @@
           <button type="button" role="tab" id="tab-wheel" class="tab-btn" aria-selected="false" data-panel="panel-wheel" data-i18n="tab.wheel">Timing Wheel &amp; Clock</button>
           <button type="button" role="tab" id="tab-alerts" class="tab-btn" aria-selected="false" data-panel="panel-alerts" data-i18n="tab.alerts">Alert DSL &amp; Meta-Alerts</button>
           <button type="button" role="tab" id="tab-corral" class="tab-btn" aria-selected="false" data-panel="panel-corral" data-i18n="tab.corral">Structured Concurrency</button>
+          <button type="button" role="tab" id="tab-twosigma" class="tab-btn" aria-selected="false" data-panel="panel-twosigma" data-i18n="tab.twosigma">Fair Scheduler &amp; Provenance</button>
           <button type="button" role="tab" id="tab-diff" class="tab-btn" aria-selected="false" data-panel="panel-diff" data-i18n="tab.diff">Patience Diff</button>
           <button type="button" role="tab" id="tab-bench" class="tab-btn" aria-selected="false" data-panel="panel-bench" data-i18n="tab.bench">Live Benchmarks</button>
         </div>
@@ -773,7 +774,188 @@
           </div>
         </section>
 
-        <!-- TAB 6: PATIENCE DIFF -->
+        <!-- TAB 7: FAIR SCHEDULER & PROVENANCE (TWO SIGMA COOK + MEMENTO + FASTFREEZE) -->
+        <section id="panel-twosigma" role="tabpanel" aria-labelledby="tab-twosigma" hidden="until-found">
+          <div class="panel-body">
+            <div class="section-head">
+              <div>
+                <h2 data-i18n-html="cook.heading">Dominant Resource Fairness (DRF) Batch Scheduler (<code>Cook</code>)</h2>
+                <p class="lead" data-i18n="cook.lead">Multi-resource (CPU / RAM / GPU) fair batch scheduling with intelligent preemption. Under-share users preempt over-share batch jobs to prevent starvation while keeping utilization near 100%.</p>
+              </div>
+              <div class="action-row">
+                <button type="button" class="btn-primary" data-cook-action="urgent_preempt" data-i18n="cook.btnUrgent">Submit Urgent Risk Job (DRF Preempt)</button>
+                <button type="button" class="btn-scenario" data-cook-action="step" data-i18n="cook.btnStep">Advance +1 Tick</button>
+                <button type="button" class="btn-ghost" data-cook-action="reset" data-i18n="cook.btnReset">Reset Cluster</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="cook-kpis"></div>
+            <p id="cook-note" class="status-note"></p>
+
+            <div class="workspace-grid">
+              <div class="surface">
+                <h3 data-i18n="cook.formHeading">Submit Research Compute Job</h3>
+                <form id="cook-form" class="controls-form">
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="ck-user" data-i18n="cook.lblUser">Desk / User</label>
+                      <select id="ck-user" name="user">
+                        <option value="risk-desk">risk-desk</option>
+                        <option value="ml-research">ml-research</option>
+                        <option value="quant-alpha">quant-alpha</option>
+                        <option value="macro-sim">macro-sim</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="ck-name" data-i18n="cook.lblName">Job Name</label>
+                      <input id="ck-name" name="name" type="text" value="var-tail-sim" maxlength="40" required />
+                    </div>
+                  </div>
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="ck-cpus" data-i18n="cook.lblCpus">CPUs</label>
+                      <input id="ck-cpus" name="cpus" type="number" min="1" max="32" step="1" value="8" required />
+                    </div>
+                    <div class="field">
+                      <label for="ck-mem" data-i18n="cook.lblMem">RAM (GB)</label>
+                      <input id="ck-mem" name="mem_gb" type="number" min="4" max="128" step="4" value="32" required />
+                    </div>
+                  </div>
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="ck-gpus" data-i18n="cook.lblGpus">GPUs</label>
+                      <input id="ck-gpus" name="gpus" type="number" min="0" max="8" step="1" value="2" required />
+                    </div>
+                    <div class="field">
+                      <label for="ck-prio" data-i18n="cook.lblPriority">Priority (1–100)</label>
+                      <input id="ck-prio" name="priority" type="number" min="1" max="100" step="5" value="85" required />
+                    </div>
+                  </div>
+                  <button type="submit" class="btn-primary" data-i18n="cook.submit">Submit Job to Cook</button>
+                </form>
+
+                <div class="sub-block">
+                  <h3 data-i18n="cook.fairnessHeading">Per-User Dominant Resource Share (DRF)</h3>
+                  <div id="cook-fairness" class="wheel-levels"></div>
+                </div>
+              </div>
+
+              <div class="surface">
+                <h3 data-i18n="cook.jobsHeading">Cluster Job Queue &amp; Execution State</h3>
+                <div tabindex="0" role="region" data-i18n-aria="cook.jobsAria" aria-label="Cook DRF fair scheduler job queue" class="table-wrapper compact-table">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col" data-i18n="cook.colId">Job</th>
+                        <th scope="col" data-i18n="cook.colUser">User</th>
+                        <th scope="col" data-i18n="cook.colRes">Resources</th>
+                        <th scope="col" data-i18n="cook.colPrio">Prio</th>
+                        <th scope="col" data-i18n="cook.colRem">Rem.</th>
+                        <th scope="col" data-i18n="cook.colStatus">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="cook-jobs-body"></tbody>
+                  </table>
+                </div>
+
+                <div class="sub-block">
+                  <h3 data-i18n="cook.preemptHeading">Recent DRF Preemption Audit Log</h3>
+                  <div id="cook-preempt-log" class="fired-log mono"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="sub-block">
+              <div class="section-head">
+                <div>
+                  <h2 data-i18n-html="memento.heading">Content-Addressed Provenance &amp; Checkpoints (<code>Memento</code> &middot; <code>FastFreeze</code>)</h2>
+                  <p class="lead" data-i18n-html="memento.lead">SHA-256 content-addressed memoization (<code>MementoStore</code>) paired with deterministic DAG checkpoint/restore (<code>CheckpointManager</code>). Revisiting prior states or restoring checkpoints serves verified cache hits with Patience Diffs.</p>
+                </div>
+                <div class="action-row">
+                  <button type="button" class="btn-scenario" data-memento-action="oscillate" data-i18n="memento.btnOscillate">Run A -&gt; B -&gt; A Cache Test</button>
+                  <button type="button" class="btn-ghost" data-memento-action="reset" data-i18n="memento.btnReset">Reset Provenance</button>
+                </div>
+              </div>
+
+              <div class="kpi-strip" id="memento-kpis"></div>
+              <p id="memento-note" class="status-note"></p>
+
+              <div class="workspace-grid">
+                <div class="surface">
+                  <h3 data-i18n="memento.controlsHeading">Evaluate Inputs &amp; Seal FastFreeze Checkpoint</h3>
+                  <form id="memento-form" class="controls-form">
+                    <div class="field-split">
+                      <div class="field">
+                        <label for="mem-spot" data-i18n="memento.lblSpot">Spot Price ($)</label>
+                        <input id="mem-spot" name="spot" type="number" step="0.5" value="190" required />
+                      </div>
+                      <div class="field">
+                        <label for="mem-vol" data-i18n="memento.lblVol">Implied Vol (dec)</label>
+                        <input id="mem-vol" name="vol" type="number" min="0.05" max="1.5" step="0.01" value="0.22" required />
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label for="mem-weight" data-i18n="memento.lblWeight">Alpha Weight</label>
+                      <input id="mem-weight" name="alpha_w" type="number" step="0.05" value="1.25" required />
+                    </div>
+                    <button type="submit" class="btn-primary" data-i18n="memento.evalBtn">Stabilize (Memento)</button>
+                  </form>
+
+                  <div class="sub-block">
+                    <form id="fastfreeze-form" class="controls-form">
+                      <div class="field">
+                        <label for="ff-label" data-i18n="memento.lblLabel">Checkpoint Label</label>
+                        <input id="ff-label" name="label" type="text" value="pre-shock" maxlength="36" required />
+                      </div>
+                      <button type="submit" class="btn-secondary" data-i18n="memento.freezeBtn">Seal FastFreeze Checkpoint</button>
+                    </form>
+                  </div>
+
+                  <div class="sub-block">
+                    <h3 data-i18n="memento.checkpointsHeading">Sealed FastFreeze Checkpoints (Time-Travel Restore)</h3>
+                    <div tabindex="0" role="region" data-i18n-aria="memento.checkpointsAria" aria-label="Sealed FastFreeze DAG checkpoints" class="table-wrapper compact-table">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th scope="col" data-i18n="memento.colCid">ID</th>
+                            <th scope="col" data-i18n="memento.colLabel">Label</th>
+                            <th scope="col" data-i18n="memento.colDigest">SHA-256</th>
+                            <th scope="col" data-i18n="memento.colRestore">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody id="memento-cps-body"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="surface">
+                  <h3 data-i18n="memento.provHeading">Cryptographic Provenance Lineage (SHA-256)</h3>
+                  <div tabindex="0" role="region" data-i18n-aria="memento.provAria" aria-label="Memento SHA-256 provenance records" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="memento.colFn">Transform</th>
+                          <th scope="col" data-i18n="memento.colDigest">SHA-256</th>
+                          <th scope="col" data-i18n="memento.colCache">Cache</th>
+                          <th scope="col" data-i18n="memento.colDur">Compute</th>
+                        </tr>
+                      </thead>
+                      <tbody id="memento-prov-body"></tbody>
+                    </table>
+                  </div>
+
+                  <div class="sub-block">
+                    <h3 data-i18n="memento.diffHeading">FastFreeze Restore Delta (Patience Diff)</h3>
+                    <pre id="memento-patdiff" class="code-box mono"></pre>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 8: PATIENCE DIFF -->
         <section id="panel-diff" role="tabpanel" aria-labelledby="tab-diff" hidden="until-found">
           <div class="panel-body">
             <div class="section-head">
@@ -851,7 +1033,7 @@
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <span data-i18n-html="footer.copy"><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street &amp; Hudson River Trading.</span>
+      <span data-i18n-html="footer.copy"><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street, Hudson River Trading &amp; Two Sigma.</span>
       <a href="https://github.com/ohhyeongeun/stabilize" target="_blank" rel="noopener noreferrer">github.com/ohhyeongeun/stabilize</a>
     </div>
   </footer>

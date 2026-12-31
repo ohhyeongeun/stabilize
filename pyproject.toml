@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "stabilize"
-version = "0.3.0"
-description = "Glitch-free self-adjusting computation for Python: incremental DAGs, live financial API feeds (open-data-api-hub), L2/L3 order books, Alert DSL with meta-alerts, structured concurrency on timing wheels, Patience Diff, and Perfetto/Speedscope/VCD traces."
+version = "0.4.0"
+description = "Glitch-free self-adjusting computation for Python: incremental DAGs, live financial API feeds, L2/L3 order books, Alert DSL, structured concurrency, DRF fair scheduling, content-addressed provenance & FastFreeze checkpoints — inspired by Jane Street, Hudson River Trading & Two Sigma."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -21,8 +21,11 @@ keywords = [
     "patience-diff",
     "structured-concurrency",
     "order-book",
+    "drf-scheduler",
+    "provenance",
     "jane-street",
     "hudson-river-trading",
+    "two-sigma",
     "quantitative-finance",
     "dataflow",
 ]

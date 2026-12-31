@@ -20,6 +20,7 @@ from stabilize.alerts import (
 )
 from stabilize.bookbuilder import BookEvent, BookEventKind, L3BookBuilder, Order
 from stabilize.clock import BeforeOrAfter, Clock
+from stabilize.cook import CookJob, CookScheduler, JobStatus, PreemptionEvent, ResourcePool
 from stabilize.corral import (
     CancelledError,
     Scheduler,
@@ -65,6 +66,21 @@ from stabilize.feeds import (
     fetch_nyfed_effr,
 )
 from stabilize.incr_map import IncrMap, MapDiff, MapVar
+from stabilize.marbles import (
+    MarbleAssertionError,
+    assert_dag_invariant,
+    assert_marble,
+    format_marble_failure,
+)
+from stabilize.memento import (
+    CheckpointManager,
+    FastFreezeCheckpoint,
+    MementoStore,
+    ProvenanceRecord,
+    compute_digest,
+    memento_map,
+    memento_map2,
+)
 from stabilize.patdiff import DiffLine, DiffOp, Hunk, format_patdiff, patience_diff
 from stabilize.timing_wheel import Alarm, TimingWheel
 from stabilize.trace import (
@@ -78,7 +94,7 @@ from stabilize.trace import (
     export_vcd,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "Alarm",
@@ -90,7 +106,10 @@ __all__ = [
     "BookEventKind",
     "BoolExpr",
     "CancelledError",
+    "CheckpointManager",
     "Clock",
+    "CookJob",
+    "CookScheduler",
     "Cutoff",
     "CycleError",
     "DeribitBookSnapshot",
@@ -100,17 +119,21 @@ __all__ = [
     "EngineStats",
     "ExpectBuffer",
     "ExpectMismatchError",
+    "FastFreezeCheckpoint",
     "FeedError",
     "FeedRow",
     "HeightExceededError",
     "Hunk",
     "Incr",
     "IncrMap",
+    "JobStatus",
     "L3BookBuilder",
     "LiveGreeks",
     "LiveMarketFeedEngine",
     "MapDiff",
     "MapVar",
+    "MarbleAssertionError",
+    "MementoStore",
     "MetaAlertFinding",
     "Metric",
     "Node",
@@ -119,7 +142,10 @@ __all__ = [
     "Observer",
     "ObserverError",
     "Order",
+    "PreemptionEvent",
+    "ProvenanceRecord",
     "ProviderStatus",
+    "ResourcePool",
     "Scheduler",
     "SharedMacroCache",
     "StabilizationError",
@@ -135,8 +161,11 @@ __all__ = [
     "__version__",
     "all_of",
     "any_of",
+    "assert_dag_invariant",
     "assert_expect",
+    "assert_marble",
     "compile_meta_alerts",
+    "compute_digest",
     "export_chrome_trace",
     "export_dot",
     "export_html_report",
@@ -149,7 +178,10 @@ __all__ = [
     "fetch_ecb_fx",
     "fetch_ecb_yield",
     "fetch_nyfed_effr",
+    "format_marble_failure",
     "format_patdiff",
+    "memento_map",
+    "memento_map2",
     "most_of",
     "patience_diff",
     "simulate_gateway_race",

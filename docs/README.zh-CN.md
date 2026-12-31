@@ -8,15 +8,15 @@
 
 [English](../README.md) · [한국어](README.ko.md) · **简体中文**
 
-**面向 Python 的无毛刺自适应增量计算 (Self-Adjusting Computation) 引擎** — 提供动态增量 DAG、增量差分 L2/L3 订单簿 (`IncrMap` / `L3BookBuilder`)、分层时间轮 (`TimingWheel`)、类型安全 Python 告警 DSL 与元告警、确定性结构化并发 (`corral`)、Patience Diff、快照期望测试、Perfetto/Speedscope/VCD/HTML 性能追踪与 7 标签交互式 Web 工作台。
+**面向 Python 的无毛刺自适应增量计算 (Self-Adjusting Computation) 引擎** — 提供动态增量 DAG、增量差分 L2/L3 订单簿 (`IncrMap` / `L3BookBuilder`)、分层时间轮 (`TimingWheel`)、类型安全 Python 告警 DSL 与元告警、确定性结构化并发 (`corral`)、主导资源公平调度器 (`Cook` DRF)、SHA-256 内容寻址血缘缓存与 FastFreeze 快照 (`memento`)、上下文诊断断言 (`marbles`)、Patience Diff、快照期望测试、实时金融 API 流、Perfetto/Speedscope/VCD/HTML 性能追踪与 9 标签交互式 Web 工作台。
 
-融合 [Jane Street (`github.com/janestreet`)](https://github.com/janestreet) 与 [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading) 的开源工程体系，采用纯 Python 3.10+ 严格类型实现，**零第三方运行时依赖**。
+融合 [Jane Street (`github.com/janestreet`)](https://github.com/janestreet)、[Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading) 与 [Two Sigma (`github.com/twosigma`)](https://github.com/twosigma) 的开源工程体系，采用纯 Python 3.10+ 严格类型实现，**零第三方运行时依赖**。
 
 ---
 
 ## 在线交互式 Web 工作台
 
-可直接在浏览器中体验由真实 Python `stabilize` 引擎与 [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) 免密钥官方金融 API 实时流驱动的 8 大交互式模块（支持 English / 한국어 / 简体中文 实时切换）：
+可直接在浏览器中体验由真实 Python `stabilize` 引擎与 [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) 免密钥官方金融 API 实时流驱动的 9 大交互式模块（支持 English / 한국어 / 简体中文 实时切换）：
 
 - **在线地址：** https://stabilize-workbench-4t5wmjiylq-de.a.run.app/?lang=zh
 
@@ -26,12 +26,13 @@
 4. **分层时间轮与虚拟时钟**：多级时间轮槽位占用可视化、$O(1)$ 定时器注册/取消与按序触发日志
 5. **告警 DSL 与元告警**：类型安全 Python 告警表达式编译为 MetricsQL 与增量 DAG（支持 `for_cycles` 迟滞），并通过元告警自动发现规则抖动与持续告警风暴
 6. **结构化并发 (`Corral`)**：基于 `TimingWheel` 虚拟时钟的 `any_of` 网关连接竞态、自动取消兄弟任务（零任务泄漏）与实时 SVG 甘特时间轴
-7. **Patience Diff 对比器**：唯一行 LIS 锚点对齐及词级精细高亮对比
-8. **实时性能基准**：在服务端实时对比增量稳定化与全量重算的真实加速倍率
+7. **公平调度与血缘快照 (`Cook` · `Memento` · `FastFreeze`)**：CPU/RAM/GPU 主导资源公平性 (DRF) 调度与抢占模拟器、SHA-256 内容寻址血缘缓存（震荡输入零重算命中）、FastFreeze DAG 状态冻结/回滚及 Patience Diff 差异对比
+8. **Patience Diff 对比器**：唯一行 LIS 锚点对齐及词级精细高亮对比
+9. **实时性能基准**：在服务端实时对比增量稳定化与全量重算的真实加速倍率
 
 ---
 
-## 源自 `github.com/janestreet` 与 `github.com/hudson-trading` 的核心设计
+## 源自 `github.com/janestreet`、`github.com/hudson-trading` 与 `github.com/twosigma` 的核心设计
 
 ### Jane Street (`github.com/janestreet`)
 
@@ -51,6 +52,14 @@
 | [`alerts.py`](../src/stabilize/alerts.py) | [`hudson-trading/heracles-ql`](https://github.com/hudson-trading/heracles-ql) | 类型安全 Python 告警 DSL (`Metric`、`abs`、`rolling_avg`、`delta`)、MetricsQL 表达式渲染、`for_cycles` 迟滞编译至 DAG 以及元告警抖动/风暴检测 |
 | [`corral.py`](../src/stabilize/corral.py) | [`hudson-trading/corral`](https://github.com/hudson-trading/corral) | 基于 `TimingWheel` 虚拟时钟的确定性结构化并发 (`Scheduler`、`sleep_for`、`all_of`、`any_of`、`most_of`)，自动取消兄弟任务、零泄漏 |
 | [`trace.py`](../src/stabilize/trace.py) (`export_speedscope`, `export_vcd`) | [`hudson-trading/chronon`](https://github.com/hudson-trading/chronon) & [`wavetools`](https://github.com/hudson-trading/wavetools) | 导出 Speedscope JSON (`speedscope.app`) 及兼容 GTKWave / `wavetools` 的 IEEE 1364 `.vcd` 硬件波形 |
+
+### Two Sigma (`github.com/twosigma`)
+
+| `stabilize` 模块 | Two Sigma 对应项目 | 核心算法特性 |
+|---|---|---|
+| [`cook.py`](../src/stabilize/cook.py) | [`twosigma/Cook`](https://github.com/twosigma/Cook) | 主导资源公平性 (DRF) 多资源调度器 (`CookScheduler`、CPU/RAM/GPU `ResourcePool`)，按最低主导份额分配集群算力并通过智能抢占 (preemption) 防止队头饥饿 |
+| [`memento.py`](../src/stabilize/memento.py) | [`twosigma/memento`](https://github.com/twosigma/memento), [`uberjob`](https://github.com/twosigma/uberjob) & [`fastfreeze`](https://github.com/twosigma/fastfreeze) | 规范化 SHA-256 `(函数名, 版本, 输入)` 内容寻址血缘缓存 (`MementoStore`、`memento_map`、`memento_map2`，支持可选 JSON 磁盘持久化) 与 `CheckpointManager` (`freeze` / `restore` + Patience Diff) |
+| [`marbles.py`](../src/stabilize/marbles.py) | [`twosigma/marbles`](https://github.com/twosigma/marbles) | 附带 `Note`、`Context`、`Expected`/`Actual` 及自动 Patience Diff 的上下文诊断断言 (`assert_marble`、`assert_dag_invariant`、`MarbleAssertionError`) |
 
 ---
 
