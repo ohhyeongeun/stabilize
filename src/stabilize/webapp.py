@@ -29,7 +29,14 @@ from stabilize.alerts import (
     Metric,
     compile_meta_alerts,
 )
+from stabilize.blazingmq import BlazingQueue, QueueMetrics, RoutingMode
 from stabilize.bookbuilder import L3BookBuilder, Side
+from stabilize.causal import (
+    CausalGraph,
+    compile_causal_dag,
+    discover_causal_graph,
+    generate_quant_causal_dataset,
+)
 from stabilize.cli import OptionGreeks, bs_greeks, run_benchmarks
 from stabilize.clock import Clock
 from stabilize.cook import CookScheduler, ResourcePool
@@ -46,6 +53,7 @@ from stabilize.feeds import (
 )
 from stabilize.incr_map import MapVar
 from stabilize.memento import CheckpointManager, MementoStore, memento_map2
+from stabilize.memray import MemoryProfiler, MemoryReport
 from stabilize.patdiff import DiffOp, format_patdiff, patience_diff, refine_words
 from stabilize.timing_wheel import Alarm, TimingWheel
 from stabilize.trace import Tracer, export_dot, export_speedscope, export_vcd
@@ -1217,6 +1225,438 @@ class MementoWorkbench:
         }
 
 
+class BlazingMQWorkbench:
+    """Interactive Bloomberg BlazingMQ-inspired broker + DAG metrics workbench."""
+
+    def __init__(self, mode: RoutingMode = RoutingMode.PRIORITY) -> None:
+        self.state = State()
+        self.queue = BlazingQueue(
+            "bmq://quant.ticks/btc-perp",
+            mode=mode,
+            max_delivery_attempts=3,
+            high_watermark=6,
+            low_watermark=2,
+        )
+        self.metrics_obs: Observer[QueueMetrics] = self.state.observe(
+            self.queue.attach_state(self.state)
+        )
+        self.queue.register_consumer("risk-engine-a", app_id="risk-engine", priority=100)
+        self.queue.register_consumer("risk-engine-b", app_id="risk-engine", priority=50)
+        self.queue.register_consumer("audit-logger", app_id="audit-log", priority=80)
+
+        self._tick_seq = 0
+        self.queue.publish({"sym": "BTC-PERP", "px": 94250.0, "qty": 2.5}, dedup_key="init-1")
+        self.queue.publish({"sym": "ETH-PERP", "px": 3420.5, "qty": 14.0}, dedup_key="init-2")
+        self.queue.dispatch()
+        self.queue.process_inflight()
+        self.state.stabilize()
+        self.state.check_invariants()
+
+        self.last_note = (
+            f"Initialized BlazingMQ broker ({mode.value}) with 3 consumers & DAG metrics observer."
+        )
+        self.last_note_key = "note.bmq.init"
+        self.last_note_params: dict[str, Any] = {"mode": mode.value}
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "publish"))
+        if action in ("reset", "set_mode"):
+            raw_mode = str(payload.get("mode", self.queue.mode.value)).upper()
+            try:
+                new_mode = RoutingMode(raw_mode)
+            except ValueError:
+                new_mode = RoutingMode.PRIORITY
+            self.__init__(mode=new_mode)  # type: ignore[misc]
+            if action == "set_mode":
+                self.last_note = f"Switched BlazingMQ routing strategy to {new_mode.value}."
+                self.last_note_key = "note.bmq.mode"
+                self.last_note_params = {"mode": new_mode.value}
+            return self.to_dict()
+
+        if action == "toggle_consumer":
+            cid = str(payload.get("consumer_id", "risk-engine-a"))
+            target = next((c for c in self.queue.consumers if c.consumer_id == cid), None)
+            if target is None:
+                raise ValueError(f"Unknown consumer: {cid}")
+            requeued = self.queue.set_consumer_online(cid, not target.online)
+            self.state.stabilize()
+            status_txt = "ONLINE" if target.online else "OFFLINE"
+            self.last_note = (
+                f"Consumer {cid} -> {status_txt} ({requeued} inflight message(s) failed over)."
+            )
+            self.last_note_key = "note.bmq.consumer"
+            self.last_note_params = {"cid": cid, "status": status_txt, "requeued": requeued}
+            return self.to_dict()
+
+        if action == "poison_drill":
+            self._tick_seq += 1
+            self.queue.publish(
+                {"sym": "BTC-PERP", "px": "NaN_CORRUPT_FRAME", "seq": self._tick_seq},
+                poison=True,
+            )
+            self.queue.publish(
+                {"sym": "BTC-PERP", "px": round(94250.0 + self._tick_seq * 12.5, 2), "qty": 3.0}
+            )
+            quarantined = 0
+            confirmed = 0
+            for _ in range(self.queue.max_delivery_attempts):
+                self.queue.dispatch()
+                res = self.queue.process_inflight()
+                quarantined += res["quarantined"]
+                confirmed += res["confirmed"]
+            self.state.stabilize()
+            self.state.check_invariants()
+            self.last_note = (
+                f"Poison-pill drill complete: quarantined {quarantined} corrupt message(s), "
+                f"confirmed {confirmed} healthy message(s)."
+            )
+            self.last_note_key = "note.bmq.poison"
+            self.last_note_params = {"quarantined": quarantined, "confirmed": confirmed}
+            return self.to_dict()
+
+        if action == "dispatch":
+            dispatched = self.queue.dispatch()
+            res = self.queue.process_inflight()
+            self.state.stabilize()
+            self.state.check_invariants()
+            self.last_note = (
+                f"Dispatched {len(dispatched)} message(s) -> confirmed {res['confirmed']}, "
+                f"nacked {res['nacked']}, quarantined {res['quarantined']}."
+            )
+            self.last_note_key = "note.bmq.dispatch"
+            self.last_note_params = {
+                "dispatched": len(dispatched),
+                "confirmed": res["confirmed"],
+                "nacked": res["nacked"],
+                "quarantined": res["quarantined"],
+            }
+            return self.to_dict()
+
+        if action == "burst":
+            count = max(1, min(10, int(payload.get("count", 6))))
+            dedup = bool(payload.get("dedup_test", False))
+            created = 0
+            for i in range(count):
+                self._tick_seq += 1
+                dk = "dup-burst-key" if (dedup and i > 0) else None
+                msgs = self.queue.publish(
+                    {
+                        "sym": "BTC-PERP" if i % 2 == 0 else "ETH-PERP",
+                        "px": round(94200.0 + self._tick_seq * 4.5, 2),
+                        "qty": round(1.0 + (i % 4) * 0.5, 1),
+                    },
+                    dedup_key=dk,
+                )
+                created += len(msgs)
+            self.state.stabilize()
+            self.state.check_invariants()
+            self.last_note = (
+                f"Published burst ({created} enqueued, depth={self.queue.depth()}, "
+                f"backpressure={'ON' if self.queue.backpressure_active else 'OFF'})."
+            )
+            self.last_note_key = "note.bmq.burst"
+            self.last_note_params = {
+                "created": created,
+                "depth": self.queue.depth(),
+                "bp": "ON" if self.queue.backpressure_active else "OFF",
+            }
+            return self.to_dict()
+
+        # Default: publish single message (normal or poison)
+        self._tick_seq += 1
+        poison = bool(payload.get("poison", False))
+        dedup_key_raw = str(payload.get("dedup_key", "")).strip()
+        dedup_key = dedup_key_raw or None
+        created_msgs = self.queue.publish(
+            {
+                "sym": str(payload.get("symbol", "BTC-PERP")),
+                "px": round(94250.0 + self._tick_seq * 7.25, 2),
+                "seq": self._tick_seq,
+            },
+            dedup_key=dedup_key,
+            poison=poison,
+        )
+        self.state.stabilize()
+        self.state.check_invariants()
+        if not created_msgs and dedup_key:
+            self.last_note = f"Suppressed duplicate message with dedup_key='{dedup_key}'."
+            self.last_note_key = "note.bmq.dedup"
+            self.last_note_params = {"key": dedup_key}
+        else:
+            self.last_note = (
+                f"Published {len(created_msgs)} message(s) in {self.queue.mode.value} mode "
+                f"(depth={self.queue.depth()})."
+            )
+            self.last_note_key = "note.bmq.publish"
+            self.last_note_params = {
+                "count": len(created_msgs),
+                "mode": self.queue.mode.value,
+                "depth": self.queue.depth(),
+            }
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        snap = self.queue.snapshot()
+        obs_m = self.metrics_obs.value()
+        snap["dag_observed_depth"] = obs_m.depth
+        snap["dag_stabilizations"] = self.state.stabilization_num
+        snap["note"] = self.last_note
+        snap["note_key"] = self.last_note_key
+        snap["note_params"] = self.last_note_params
+        return snap
+
+
+class MemrayWorkbench:
+    """Interactive Bloomberg Memray / pytest-memray stabilization memory profiler."""
+
+    def __init__(self) -> None:
+        self.workload = "dag_options"
+        self.limit_kib = 512.0
+        self._last_report: MemoryReport | None = None
+        self._retained_leak_sink: list[bytes] = []
+        self.last_note = "Ready to profile stabilize DAG memory allocations with Memray engine."
+        self.last_note_key = "note.memray.init"
+        self.last_note_params: dict[str, Any] = {}
+
+    def _run_profile(self, workload: str, limit_kib: float) -> MemoryReport:
+        self.workload = workload
+        self.limit_kib = max(32.0, min(8192.0, limit_kib))
+        budget_bytes = int(self.limit_kib * 1024)
+        self._retained_leak_sink.clear()
+
+        with MemoryProfiler(
+            label=f"stabilize:{workload}",
+            top_n=8,
+            budget_bytes=budget_bytes,
+            leak_threshold_bytes=24 * 1024,
+        ) as prof:
+            if workload == "incrmap_book":
+                st = State()
+                book: MapVar[int, tuple[float, float]] = MapVar(
+                    st,
+                    {i: (100.0 + i * 0.05, 10.0 + (i % 7)) for i in range(600)},
+                    label="memray:book",
+                )
+                notional = (
+                    book.watch()
+                    .map_values(lambda _k, pq: pq[0] * pq[1])
+                    .unordered_fold(
+                        init=0.0,
+                        add=lambda a, _k, v: a + v,
+                        remove=lambda a, _k, v: a - v,
+                    )
+                )
+                obs = st.observe(notional)
+                st.stabilize()
+                for tick in range(120):
+                    book.set(tick % 600, (100.0 + (tick % 40) * 0.05, 15.0 + tick * 0.1))
+                    st.stabilize()
+                _ = obs.value()
+            elif workload == "leak_stress":
+                st = State()
+                src = st.var(100.0, label="memray:leak_src")
+                out = src.watch().map(lambda x: x * 1.01, label="memray:leak_out")
+                obs = st.observe(out)
+                st.stabilize()
+                # Deliberately retain un-freed buffers to demonstrate leak & budget detection
+                for tick in range(36):
+                    src.set(100.0 + tick * 0.5)
+                    st.stabilize()
+                    self._retained_leak_sink.append(bytes(4096))
+                _ = obs.value()
+            else:
+                st = State()
+                spots = [st.var(100.0 + i * 2.0, label=f"s{i}") for i in range(10)]
+                vol = st.var(0.22, label="vol")
+                opts = [
+                    st.map2(
+                        spots[i % 10].watch(),
+                        vol.watch(),
+                        lambda s, v, k=100.0 + (i % 15): bs_greeks(  # type: ignore[misc]
+                            s, k, 0.25, 0.045, v, 10.0, True
+                        ).position_value,
+                        cutoff=Cutoff.abs_tol(1e-4),
+                    )
+                    for i in range(120)
+                ]
+                total = st.unordered_array_fold(
+                    opts,
+                    init=0.0,
+                    add=lambda a, v: a + v,
+                    remove=lambda a, v: a - v,
+                )
+                obs = st.observe(total)
+                st.stabilize()
+                for tick in range(40):
+                    spots[tick % 10].set(101.0 + (tick % 10) * 2.0 + (tick % 5) * 0.3)
+                    st.stabilize()
+                _ = obs.value()
+
+        assert prof.report is not None
+        self._last_report = prof.report
+        if prof.report.budget_passed and not prof.report.leak_suspected:
+            self.last_note = (
+                f"Profiled {workload}: peak {prof.report.peak_kib:.1f} KiB "
+                f"(within {self.limit_kib:.0f} KiB budget, no leaks detected)."
+            )
+            self.last_note_key = "note.memray.pass"
+        elif not prof.report.budget_passed:
+            self.last_note = (
+                f"Budget EXCEEDED on {workload}: peak {prof.report.peak_kib:.1f} KiB "
+                f"> limit {self.limit_kib:.0f} KiB."
+            )
+            self.last_note_key = "note.memray.exceeded"
+        else:
+            self.last_note = (
+                f"Leak signal on {workload}: net retained {prof.report.net_retained_kib:+.1f} KiB "
+                f"(peak {prof.report.peak_kib:.1f} KiB)."
+            )
+            self.last_note_key = "note.memray.leak"
+        self.last_note_params = {
+            "workload": workload,
+            "peak": f"{prof.report.peak_kib:.1f}",
+            "limit": f"{self.limit_kib:.0f}",
+            "retained": f"{prof.report.net_retained_kib:+.1f}",
+        }
+        return prof.report
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "profile"))
+        if action == "reset":
+            self._retained_leak_sink.clear()
+            self._run_profile("dag_options", 512.0)
+            return self.to_dict()
+        workload = str(payload.get("workload", self.workload))
+        if workload not in ("dag_options", "incrmap_book", "leak_stress"):
+            workload = "dag_options"
+        limit_kib = float(payload.get("limit_kib", self.limit_kib))
+        self._run_profile(workload, limit_kib)
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        if self._last_report is None:
+            self._run_profile(self.workload, self.limit_kib)
+        assert self._last_report is not None
+        return {
+            "workload": self.workload,
+            "limit_kib": self.limit_kib,
+            "report": self._last_report.to_dict(),
+            "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
+        }
+
+
+class CausalWorkbench:
+    """Interactive Bloomberg Causal-TS time-series causal discovery & live DAG workbench."""
+
+    def __init__(self) -> None:
+        self.include_time_index = True
+        self.trend_strength = 0.08
+        self.max_lag = 2
+        self.alpha = 0.02
+        self.shock_var = "EFFR_SHOCK"
+        self.shock_sigma = 1.5
+        self._graph: CausalGraph | None = None
+        self._predictions: dict[str, float] = {}
+        self.last_note = "Discovered lagged causal graph with CDNOTS nonstationary conditioning."
+        self.last_note_key = "note.causal.init"
+        self.last_note_params: dict[str, Any] = {}
+
+    def _run_discovery(self) -> None:
+        dataset = generate_quant_causal_dataset(
+            n_samples=120,
+            trend_strength=self.trend_strength,
+            seed=42,
+        )
+        graph = discover_causal_graph(
+            dataset,
+            max_lag=self.max_lag,
+            alpha=self.alpha,
+            include_time_index=self.include_time_index,
+        )
+        self._graph = graph
+
+        # Compile discovered causal DAG directly into a live stabilize.State!
+        st = State()
+        inputs: dict[str, Var[float]] = {
+            name: st.var(self.shock_sigma if name == self.shock_var else 0.0, label=f"in:{name}")
+            for name in graph.variables
+        }
+        preds = compile_causal_dag(st, graph, inputs)
+        observers = {name: st.observe(node) for name, node in preds.items()}
+        st.stabilize()
+        st.check_invariants()
+        self._predictions = {name: round(obs.value(), 4) for name, obs in observers.items()}
+
+        if self.include_time_index:
+            self.last_note = (
+                f"CDNOTS ON: discovered {len(graph.edges)} causal edge(s) and suppressed "
+                f"{graph.spurious_suppressed} spurious trend link(s)."
+            )
+            self.last_note_key = "note.causal.cdnots_on"
+            self.last_note_params = {
+                "edges": len(graph.edges),
+                "suppressed": graph.spurious_suppressed,
+            }
+        else:
+            self.last_note = (
+                f"CDNOTS OFF (naive Granger): discovered {len(graph.edges)} edge(s) — "
+                f"shared secular drift may create spurious links."
+            )
+            self.last_note_key = "note.causal.cdnots_off"
+            self.last_note_params = {"edges": len(graph.edges)}
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "discover"))
+        if action == "reset":
+            self.include_time_index = True
+            self.trend_strength = 0.08
+            self.max_lag = 2
+            self.alpha = 0.02
+            self.shock_var = "EFFR_SHOCK"
+            self.shock_sigma = 1.5
+            self._run_discovery()
+            return self.to_dict()
+
+        if "include_time_index" in payload:
+            self.include_time_index = bool(payload["include_time_index"])
+        if "trend_strength" in payload:
+            self.trend_strength = max(0.0, min(0.25, float(payload["trend_strength"])))
+        if "max_lag" in payload:
+            self.max_lag = max(1, min(3, int(payload["max_lag"])))
+        if "alpha" in payload:
+            self.alpha = max(0.001, min(0.15, float(payload["alpha"])))
+        if "shock_var" in payload:
+            cand = str(payload["shock_var"])
+            if cand in ("EFFR_SHOCK", "VIX", "BTC_RET", "ETH_RET", "GOLD_DRIFT"):
+                self.shock_var = cand
+        if "shock_sigma" in payload:
+            self.shock_sigma = max(-5.0, min(5.0, float(payload["shock_sigma"])))
+        self._run_discovery()
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        if self._graph is None:
+            self._run_discovery()
+        assert self._graph is not None
+        return {
+            "config": {
+                "include_time_index": self.include_time_index,
+                "trend_strength": round(self.trend_strength, 3),
+                "max_lag": self.max_lag,
+                "alpha": self.alpha,
+                "shock_var": self.shock_var,
+                "shock_sigma": round(self.shock_sigma, 2),
+            },
+            "graph": self._graph.to_dict(),
+            "dag_predictions": self._predictions,
+            "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
+        }
+
+
 class SessionBundle:
     """Isolated per-browser session holding live Python engine instances."""
 
@@ -1235,6 +1675,9 @@ class SessionBundle:
         self.alerts = AlertDSLWorkbench()
         self.cook = CookWorkbench()
         self.memento = MementoWorkbench()
+        self.blazingmq = BlazingMQWorkbench()
+        self.memray = MemrayWorkbench()
+        self.causal = CausalWorkbench()
         self.live = LiveMarketFeedEngine(
             macro_cache=macro_cache,
             fetch_json=fetch_json,
@@ -1552,6 +1995,24 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, bundle.memento.to_dict(), session_id=sid)
                 return
 
+            if path == "/api/blazingmq":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.blazingmq.to_dict(), session_id=sid)
+                return
+
+            if path == "/api/memray":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.memray.to_dict(), session_id=sid)
+                return
+
+            if path == "/api/causal":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.causal.to_dict(), session_id=sid)
+                return
+
             if path == "/api/live/snapshot":
                 sid, bundle = sessions.get_or_create(req_sid)
                 with bundle.lock:
@@ -1669,6 +2130,27 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                     sid, bundle = sessions.get_or_create(req_sid)
                     with bundle.lock:
                         out = bundle.memento.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/blazingmq":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.blazingmq.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/memray":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.memray.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/causal":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.causal.apply_update(body)
                     self._send_json(HTTPStatus.OK, out, session_id=sid)
                     return
 
@@ -1792,9 +2274,12 @@ def run_server(host: str | None = None, port: int | None = None) -> None:
 
 __all__ = [
     "AlertDSLWorkbench",
+    "BlazingMQWorkbench",
+    "CausalWorkbench",
     "CookWorkbench",
     "L3BookWorkbench",
     "MementoWorkbench",
+    "MemrayWorkbench",
     "OrderBookWorkbench",
     "PortfolioWorkbench",
     "SessionManager",

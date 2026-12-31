@@ -253,6 +253,64 @@ def test_webapp_end_to_end_endpoints() -> None:
         assert st == 200 and mem3["inputs"]["spot"] == 190.0
         assert "restored:ff-001" in mem3["patdiff"]
 
+        # Bloomberg BlazingMQ Broker API
+        st, _, bmq0_raw = _req(base, "/api/blazingmq", session_id=sid)
+        bmq0 = json.loads(bmq0_raw)
+        assert st == 200 and bmq0["metrics"]["confirmed"] == 2
+
+        st, _, bmq1_raw = _req(
+            base,
+            "/api/blazingmq",
+            method="POST",
+            payload={"action": "poison_drill"},
+            session_id=sid,
+        )
+        bmq1 = json.loads(bmq1_raw)
+        assert st == 200 and bmq1["metrics"]["poison_pills"] == 1
+        assert bmq1["note_key"] == "note.bmq.poison"
+
+        st, _, bmq2_raw = _req(
+            base,
+            "/api/blazingmq",
+            method="POST",
+            payload={"action": "set_mode", "mode": "FANOUT"},
+            session_id=sid,
+        )
+        assert st == 200 and json.loads(bmq2_raw)["metrics"]["routing_mode"] == "FANOUT"
+
+        # Bloomberg Memray Profiler API
+        st, _, mr0_raw = _req(base, "/api/memray", session_id=sid)
+        mr0 = json.loads(mr0_raw)
+        assert st == 200 and mr0["report"]["budget_passed"] is True
+
+        st, _, mr1_raw = _req(
+            base,
+            "/api/memray",
+            method="POST",
+            payload={"action": "profile", "workload": "leak_stress", "limit_kib": 64},
+            session_id=sid,
+        )
+        mr1 = json.loads(mr1_raw)
+        assert st == 200 and mr1["report"]["leak_suspected"] is True
+        assert mr1["report"]["budget_passed"] is False
+
+        # Bloomberg Causal-TS Discovery & Live DAG API
+        st, _, cs0_raw = _req(base, "/api/causal", session_id=sid)
+        cs0 = json.loads(cs0_raw)
+        assert st == 200 and cs0["config"]["include_time_index"] is True
+        assert len(cs0["graph"]["edges"]) >= 3
+
+        st, _, cs1_raw = _req(
+            base,
+            "/api/causal",
+            method="POST",
+            payload={"action": "discover", "include_time_index": False, "trend_strength": 0.1},
+            session_id=sid,
+        )
+        cs1 = json.loads(cs1_raw)
+        assert st == 200 and cs1["config"]["include_time_index"] is False
+        assert len(cs1["graph"]["edges"]) > len(cs0["graph"]["edges"])
+
         # TimingWheel API
         st, _, w0_raw = _req(base, "/api/wheel", session_id=sid)
         assert st == 200 and json.loads(w0_raw)["scheduled_count"] == 5

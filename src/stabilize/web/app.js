@@ -19,6 +19,9 @@ let alertsState = null;
 let corralState = null;
 let cookState = null;
 let mementoState = null;
+let bmqState = null;
+let memrayState = null;
+let causalState = null;
 let diffState = null;
 let benchState = null;
 let selectedCycleIdx = 0;
@@ -155,6 +158,9 @@ function applyLanguage(lang) {
   if (corralState) renderCorral(corralState);
   if (cookState) renderCook(cookState);
   if (mementoState) renderMemento(mementoState);
+  if (bmqState) renderBlazingMQ(bmqState);
+  if (memrayState) renderMemray(memrayState);
+  if (causalState) renderCausal(causalState);
   if (diffState) renderDiffResult(diffState);
   if (benchState) renderBenchResult(benchState);
 }
@@ -1834,6 +1840,364 @@ function initMementoTab() {
   });
 }
 
+/* ---------------- Tab 8: BlazingMQ, Memray & Causal-TS (Bloomberg) ---------------- */
+
+function renderBlazingMQ(data) {
+  bmqState = data;
+  const m = data.metrics;
+  const kpis = [
+    [t("bmq.kpiDepth"), `${m.depth} / ${m.high_watermark}`, m.backpressure_active ? "accent-amber" : "accent-cobalt"],
+    [t("bmq.kpiConfirmed"), `${m.confirmed} / ${m.deduplicated}`, "accent-emerald"],
+    [t("bmq.kpiPoison"), String(m.poison_pills), m.poison_pills > 0 ? "accent-amber" : ""],
+    [
+      t("bmq.kpiBackpressure"),
+      m.backpressure_active ? t("bmq.bpActive") : t("bmq.bpNormal"),
+      m.backpressure_active ? "accent-amber" : "accent-emerald",
+    ],
+  ];
+  document.getElementById("bmq-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+  document.getElementById("bmq-note").textContent = formatServerNote(data);
+  document.getElementById("bmq-mode").value = m.routing_mode;
+
+  const cBody = document.getElementById("bmq-consumers-body");
+  cBody.innerHTML = (data.consumers || [])
+    .map(
+      (c) =>
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(c.consumer_id)}</th>` +
+        `<td class="mono muted">${escapeHtml(c.app_id)}</td>` +
+        `<td class="mono">${c.priority}</td>` +
+        `<td class="mono">${c.confirmed_count + c.broadcast_received} / ${c.nack_count}</td>` +
+        `<td><button type="button" class="btn-mini" data-toggle-consumer="${escapeHtml(c.consumer_id)}">` +
+        `<span class="badge ${c.online ? "badge-ok" : "badge-firing"}">${escapeHtml(c.online ? t("bmq.online") : t("bmq.offline"))}</span>` +
+        `</button></td></tr>`
+    )
+    .join("");
+
+  cBody.querySelectorAll("[data-toggle-consumer]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const cid = btn.getAttribute("data-toggle-consumer");
+      const next = await apiFetch("/api/blazingmq", {
+        method: "POST",
+        body: JSON.stringify({ action: "toggle_consumer", consumer_id: cid }),
+      });
+      renderBlazingMQ(next);
+      announce(formatServerNote(next));
+    });
+  });
+
+  const evEl = document.getElementById("bmq-events-log");
+  evEl.innerHTML = [...(data.events || [])]
+    .reverse()
+    .slice(0, 14)
+    .map(
+      (ev) =>
+        `<div class="fired-row">[t=${ev.tick}] <strong>${escapeHtml(ev.event)}</strong> ${escapeHtml(ev.msg_id)}${ev.consumer_id ? ` -> ${escapeHtml(ev.consumer_id)}` : ""} · ${escapeHtml(ev.detail)}</div>`
+    )
+    .join("");
+
+  const dlqEl = document.getElementById("bmq-dlq-log");
+  if (!data.dead_letters || !data.dead_letters.length) {
+    dlqEl.innerHTML = `<div class="muted">${escapeHtml(t("bmq.noDlq"))}</div>`;
+  } else {
+    dlqEl.innerHTML = [...data.dead_letters]
+      .reverse()
+      .map(
+        (d) =>
+          `<div class="fired-row"><strong>${escapeHtml(d.msg_id)}</strong> (attempts=${d.delivery_attempts}) · ${escapeHtml(d.last_reason || "poison pill")}</div>`
+      )
+      .join("");
+  }
+}
+
+function initBlazingMQTab() {
+  document.getElementById("bmq-mode").addEventListener("change", async (ev) => {
+    const data = await apiFetch("/api/blazingmq", {
+      method: "POST",
+      body: JSON.stringify({ action: "set_mode", mode: ev.target.value }),
+    });
+    renderBlazingMQ(data);
+    announce(formatServerNote(data));
+  });
+
+  document.getElementById("bmq-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const data = await apiFetch("/api/blazingmq", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "publish",
+        symbol: document.getElementById("bmq-symbol").value,
+        dedup_key: document.getElementById("bmq-dedup").value,
+        poison: document.getElementById("bmq-poison").checked,
+      }),
+    });
+    renderBlazingMQ(data);
+    announce(formatServerNote(data));
+  });
+
+  document.querySelectorAll("[data-bmq-action]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.getAttribute("data-bmq-action");
+      const data = await apiFetch("/api/blazingmq", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      renderBlazingMQ(data);
+      announce(formatServerNote(data));
+    });
+  });
+}
+
+function renderMemray(data) {
+  memrayState = data;
+  const rep = data.report;
+  const kpis = [
+    [t("memray.kpiPeak"), `${rep.peak_kib.toFixed(1)} KiB`, "accent-cobalt"],
+    [
+      t("memray.kpiRetained"),
+      `${rep.net_retained_kib >= 0 ? "+" : ""}${rep.net_retained_kib.toFixed(1)} KiB`,
+      rep.leak_suspected ? "accent-amber" : "accent-emerald",
+    ],
+    [
+      t("memray.kpiBudget"),
+      rep.budget_passed ? `${t("memray.pass")} (≤${data.limit_kib} KiB)` : `${t("memray.exceeded")}`,
+      rep.budget_passed ? "accent-emerald" : "accent-amber",
+    ],
+    [t("memray.kpiAllocs"), `${rep.total_allocations.toLocaleString()} (${rep.duration_ms} ms)`, ""],
+  ];
+  document.getElementById("memray-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+  document.getElementById("memray-note").textContent = formatServerNote(data);
+  document.getElementById("mr-workload").value = data.workload;
+  document.getElementById("mr-limit").value = String(data.limit_kib);
+
+  const buckets = rep.histogram || [];
+  const maxBytes = Math.max(1, ...buckets.map((b) => b.total_bytes));
+  document.getElementById("memray-hist").innerHTML = buckets
+    .map((b) => {
+      const pct = Math.round((b.total_bytes / maxBytes) * 100);
+      return (
+        `<div class="wheel-level-row"><div class="wheel-level-head">` +
+        `<strong class="mono">${escapeHtml(b.label)}</strong>` +
+        `<span class="mono">${b.total_kib.toFixed(1)} KiB · ${b.count} allocs</span></div>` +
+        `<div class="progress-track"><div class="progress-fill" style="width:${Math.max(b.total_bytes > 0 ? 4 : 0, pct)}%"></div></div></div>`
+      );
+    })
+    .join("");
+
+  document.getElementById("memray-hotspots-body").innerHTML = (rep.hotspots || [])
+    .map(
+      (h) =>
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(h.location)}</th>` +
+        `<td class="mono">${h.size_kib.toFixed(2)} KiB</td>` +
+        `<td class="mono">${h.count}</td>` +
+        `<td class="mono ${h.size_diff_bytes > 8192 ? "accent-amber" : "muted"}">${h.size_diff_kib >= 0 ? "+" : ""}${h.size_diff_kib.toFixed(2)} KiB</td>` +
+        `</tr>`
+    )
+    .join("");
+}
+
+function initMemrayTab() {
+  document.getElementById("memray-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const data = await apiFetch("/api/memray", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "profile",
+        workload: document.getElementById("mr-workload").value,
+        limit_kib: Number(document.getElementById("mr-limit").value),
+      }),
+    });
+    renderMemray(data);
+    announce(formatServerNote(data));
+  });
+
+  document.getElementById("memray-leak-btn").addEventListener("click", async () => {
+    const data = await apiFetch("/api/memray", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "profile",
+        workload: "leak_stress",
+        limit_kib: 128,
+      }),
+    });
+    renderMemray(data);
+    announce(formatServerNote(data));
+  });
+}
+
+function renderCausalSvg(graph, predictions, shockVar) {
+  const svg = document.getElementById("causal-svg");
+  const vars = graph.variables || [];
+  const edges = graph.edges || [];
+  const w = 620;
+  const h = 230;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+
+  const positions = {};
+  const layout = [
+    [90, 68],
+    [255, 68],
+    [420, 68],
+    [545, 138],
+    [255, 178],
+  ];
+  vars.forEach((v, idx) => {
+    positions[v] = layout[idx] || [90 + idx * 110, 115];
+  });
+
+  let html = `<defs>
+    <marker id="causal-arrow-pos" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <marker id="causal-arrow-neg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+    </marker>
+  </defs>`;
+
+  for (const e of edges) {
+    const p1 = positions[e.source];
+    const p2 = positions[e.target];
+    if (!p1 || !p2) continue;
+    const dx = p2[0] - p1[0];
+    const dy = p2[1] - p1[1];
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const r = 46;
+    const sx = p1[0] + (dx / dist) * r;
+    const sy = p1[1] + (dy / dist) * (r * 0.52);
+    const tx = p2[0] - (dx / dist) * (r + 5);
+    const ty = p2[1] - (dy / dist) * (r * 0.52 + 4);
+    const mx = (sx + tx) / 2;
+    const my = (sy + ty) / 2 - 10;
+    const color = e.partial_corr >= 0 ? "#2563eb" : "#d97706";
+    const marker = e.partial_corr >= 0 ? "url(#causal-arrow-pos)" : "url(#causal-arrow-neg)";
+    const sw = Math.max(1.6, Math.min(4.0, Math.abs(e.partial_corr) * 4.5));
+    html += `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="${color}" stroke-width="${sw.toFixed(1)}" marker-end="${marker}" opacity="0.88"/>`;
+    html += `<text x="${mx.toFixed(1)}" y="${my.toFixed(1)}" text-anchor="middle" font-size="10" font-family="ui-monospace, monospace" fill="${color}">t-${e.lag} (${e.partial_corr >= 0 ? "+" : ""}${e.partial_corr.toFixed(2)})</text>`;
+  }
+
+  for (const v of vars) {
+    const [cx, cy] = positions[v];
+    const pred = predictions[v] || 0;
+    const isShock = v === shockVar;
+    const stroke = isShock ? "#2563eb" : Math.abs(pred) > 0.01 ? "#10b981" : "var(--border-strong, #94a3b8)";
+    const sw = isShock ? 2.4 : 1.5;
+    html += `<g>
+      <rect x="${cx - 52}" y="${cy - 22}" width="104" height="44" rx="8" fill="var(--bg-elevated, #ffffff)" stroke="${stroke}" stroke-width="${sw}"/>
+      <text x="${cx}" y="${cy - 3}" text-anchor="middle" font-size="11" font-weight="600" font-family="ui-monospace, monospace" fill="var(--text-primary, #0f172a)">${escapeHtml(v)}</text>
+      <text x="${cx}" y="${cy + 13}" text-anchor="middle" font-size="10" font-family="ui-monospace, monospace" fill="var(--text-muted, #64748b)">${isShock ? "SHOCK" : `Δ=${pred >= 0 ? "+" : ""}${pred.toFixed(2)}`}</text>
+    </g>`;
+  }
+  svg.innerHTML = html;
+}
+
+function renderCausal(data) {
+  causalState = data;
+  const g = data.graph;
+  const cfg = data.config;
+  const kpis = [
+    [t("causal.kpiEdges"), String((g.edges || []).length), "accent-cobalt"],
+    [t("causal.kpiSuppressed"), String(g.spurious_suppressed), g.spurious_suppressed > 0 ? "accent-emerald" : ""],
+    [
+      t("causal.kpiMode"),
+      cfg.include_time_index ? t("causal.modeOn") : t("causal.modeOff"),
+      cfg.include_time_index ? "accent-emerald" : "accent-amber",
+    ],
+    [t("causal.kpiSamples"), `${(g.variables || []).length} × ${g.n_samples}`, ""],
+  ];
+  document.getElementById("causal-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+  document.getElementById("causal-note").textContent = formatServerNote(data);
+  document.getElementById("cs-cdnots").checked = Boolean(cfg.include_time_index);
+  document.getElementById("cs-trend").value = String(cfg.trend_strength);
+  document.getElementById("cs-lag").value = String(cfg.max_lag);
+  document.getElementById("cs-shock-var").value = cfg.shock_var;
+  document.getElementById("cs-shock-sigma").value = String(cfg.shock_sigma);
+
+  renderCausalSvg(g, data.dag_predictions || {}, cfg.shock_var);
+
+  const eBody = document.getElementById("causal-edges-body");
+  if (!g.edges || !g.edges.length) {
+    eBody.innerHTML = `<tr><td colspan="4" class="muted">${escapeHtml(t("causal.noEdges"))}</td></tr>`;
+  } else {
+    eBody.innerHTML = g.edges
+      .map(
+        (e) =>
+          `<tr>` +
+          `<th scope="row" class="mono">${escapeHtml(e.source)}(t-${e.lag}) → ${escapeHtml(e.target)}</th>` +
+          `<td class="mono">${e.partial_corr >= 0 ? "+" : ""}${e.partial_corr.toFixed(3)}</td>` +
+          `<td class="mono">${e.f_stat.toFixed(2)}</td>` +
+          `<td class="mono muted">${e.p_value < 0.0001 ? "<1e-4" : e.p_value.toFixed(4)}</td>` +
+          `</tr>`
+      )
+      .join("");
+  }
+
+  const preds = data.dag_predictions || {};
+  const maxAbs = Math.max(0.5, ...Object.values(preds).map((v) => Math.abs(v)));
+  document.getElementById("causal-preds").innerHTML = Object.entries(preds)
+    .map(([name, val]) => {
+      const pct = Math.round((Math.abs(val) / maxAbs) * 100);
+      return (
+        `<div class="wheel-level-row"><div class="wheel-level-head">` +
+        `<strong class="mono">${escapeHtml(name)}</strong>` +
+        `<span class="mono">${val >= 0 ? "+" : ""}${val.toFixed(3)} σ</span></div>` +
+        `<div class="progress-track"><div class="progress-fill" style="width:${Math.max(Math.abs(val) > 0 ? 4 : 0, pct)}%"></div></div></div>`
+      );
+    })
+    .join("");
+}
+
+function initCausalTab() {
+  document.getElementById("causal-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const data = await apiFetch("/api/causal", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "discover",
+        include_time_index: document.getElementById("cs-cdnots").checked,
+        trend_strength: Number(document.getElementById("cs-trend").value),
+        max_lag: Number(document.getElementById("cs-lag").value),
+        shock_var: document.getElementById("cs-shock-var").value,
+        shock_sigma: Number(document.getElementById("cs-shock-sigma").value),
+      }),
+    });
+    renderCausal(data);
+    announce(formatServerNote(data));
+  });
+
+  document.getElementById("causal-toggle-btn").addEventListener("click", async () => {
+    const cur = document.getElementById("cs-cdnots").checked;
+    const data = await apiFetch("/api/causal", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "discover",
+        include_time_index: !cur,
+        trend_strength: Number(document.getElementById("cs-trend").value),
+        max_lag: Number(document.getElementById("cs-lag").value),
+        shock_var: document.getElementById("cs-shock-var").value,
+        shock_sigma: Number(document.getElementById("cs-shock-sigma").value),
+      }),
+    });
+    renderCausal(data);
+    announce(formatServerNote(data));
+  });
+}
+
 /* ---------------- Bootstrap ---------------- */
 
 async function bootstrap() {
@@ -1849,6 +2213,9 @@ async function bootstrap() {
   initCorralTab();
   initCookTab();
   initMementoTab();
+  initBlazingMQTab();
+  initMemrayTab();
+  initCausalTab();
   initDiffTab();
   initBenchTab();
 
@@ -1858,20 +2225,27 @@ async function bootstrap() {
     renderPortfolio(pData);
     updateExportLinks();
 
-    const [bData, l3Data, wData, alData, ckData, memData] = await Promise.all([
-      apiFetch("/api/orderbook"),
-      apiFetch("/api/l3book"),
-      apiFetch("/api/wheel"),
-      apiFetch("/api/alerts"),
-      apiFetch("/api/cook"),
-      apiFetch("/api/memento"),
-    ]);
+    const [bData, l3Data, wData, alData, ckData, memData, bmqData, mrData, csData] =
+      await Promise.all([
+        apiFetch("/api/orderbook"),
+        apiFetch("/api/l3book"),
+        apiFetch("/api/wheel"),
+        apiFetch("/api/alerts"),
+        apiFetch("/api/cook"),
+        apiFetch("/api/memento"),
+        apiFetch("/api/blazingmq"),
+        apiFetch("/api/memray"),
+        apiFetch("/api/causal"),
+      ]);
     renderOrderBook(bData);
     renderL3Book(l3Data);
     renderWheel(wData);
     renderAlerts(alData);
     renderCook(ckData);
     renderMemento(memData);
+    renderBlazingMQ(bmqData);
+    renderMemray(mrData);
+    renderCausal(csData);
 
     await Promise.all([runCorralSimulation(), runPatdiff()]);
 

@@ -1,9 +1,12 @@
 """stabilize — Glitch-free self-adjusting computation for Python.
 
 Inspired by Jane Street's open-source ecosystem (``incremental``, ``incr_map``,
-``core`` Timing_wheel, ``magic-trace``, ``patdiff``, ``ppx_expect``) and
+``core`` Timing_wheel, ``magic-trace``, ``patdiff``, ``ppx_expect``),
 Hudson River Trading's open-source systems (``corral``, ``heracles-ql``,
-``chronon``, ``wavetools``, and ``wwhrt-bookbuilder-workshop``).
+``chronon``, ``wavetools``, ``wwhrt-bookbuilder-workshop``), Two Sigma's
+distributed computing tools (``Cook``, ``memento``, ``uberjob``, ``fastfreeze``,
+``marbles``), and Bloomberg's systems & quant libraries (``blazingmq``,
+``memray``, ``pytest-memray``, ``causal-ts``).
 """
 
 from __future__ import annotations
@@ -18,7 +21,23 @@ from stabilize.alerts import (
     NumericExpr,
     compile_meta_alerts,
 )
+from stabilize.blazingmq import (
+    BlazingQueue,
+    ConsumerHandle,
+    DeliveryEvent,
+    MessageStatus,
+    QueueMessage,
+    QueueMetrics,
+    RoutingMode,
+)
 from stabilize.bookbuilder import BookEvent, BookEventKind, L3BookBuilder, Order
+from stabilize.causal import (
+    CausalEdge,
+    CausalGraph,
+    compile_causal_dag,
+    discover_causal_graph,
+    generate_quant_causal_dataset,
+)
 from stabilize.clock import BeforeOrAfter, Clock
 from stabilize.cook import CookJob, CookScheduler, JobStatus, PreemptionEvent, ResourcePool
 from stabilize.corral import (
@@ -81,6 +100,15 @@ from stabilize.memento import (
     memento_map,
     memento_map2,
 )
+from stabilize.memray import (
+    AllocationHotspot,
+    HistogramBucket,
+    MemoryLimitExceededError,
+    MemoryProfiler,
+    MemoryReport,
+    assert_memory_limit,
+    profile_stabilize,
+)
 from stabilize.patdiff import DiffLine, DiffOp, Hunk, format_patdiff, patience_diff
 from stabilize.timing_wheel import Alarm, TimingWheel
 from stabilize.trace import (
@@ -94,24 +122,30 @@ from stabilize.trace import (
     export_vcd,
 )
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "Alarm",
     "AlertEvaluation",
     "AlertRule",
     "AlertStatus",
+    "AllocationHotspot",
     "BeforeOrAfter",
+    "BlazingQueue",
     "BookEvent",
     "BookEventKind",
     "BoolExpr",
     "CancelledError",
+    "CausalEdge",
+    "CausalGraph",
     "CheckpointManager",
     "Clock",
+    "ConsumerHandle",
     "CookJob",
     "CookScheduler",
     "Cutoff",
     "CycleError",
+    "DeliveryEvent",
     "DeribitBookSnapshot",
     "DeribitOptionsSnapshot",
     "DiffLine",
@@ -123,6 +157,7 @@ __all__ = [
     "FeedError",
     "FeedRow",
     "HeightExceededError",
+    "HistogramBucket",
     "Hunk",
     "Incr",
     "IncrMap",
@@ -134,6 +169,10 @@ __all__ = [
     "MapVar",
     "MarbleAssertionError",
     "MementoStore",
+    "MemoryLimitExceededError",
+    "MemoryProfiler",
+    "MemoryReport",
+    "MessageStatus",
     "MetaAlertFinding",
     "Metric",
     "Node",
@@ -145,7 +184,10 @@ __all__ = [
     "PreemptionEvent",
     "ProvenanceRecord",
     "ProviderStatus",
+    "QueueMessage",
+    "QueueMetrics",
     "ResourcePool",
+    "RoutingMode",
     "Scheduler",
     "SharedMacroCache",
     "StabilizationError",
@@ -164,8 +206,11 @@ __all__ = [
     "assert_dag_invariant",
     "assert_expect",
     "assert_marble",
+    "assert_memory_limit",
+    "compile_causal_dag",
     "compile_meta_alerts",
     "compute_digest",
+    "discover_causal_graph",
     "export_chrome_trace",
     "export_dot",
     "export_html_report",
@@ -180,10 +225,12 @@ __all__ = [
     "fetch_nyfed_effr",
     "format_marble_failure",
     "format_patdiff",
+    "generate_quant_causal_dataset",
     "memento_map",
     "memento_map2",
     "most_of",
     "patience_diff",
+    "profile_stabilize",
     "simulate_gateway_race",
     "sleep_for",
 ]

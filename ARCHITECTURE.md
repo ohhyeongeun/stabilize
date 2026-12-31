@@ -1,6 +1,6 @@
 # Architecture & Algorithmic Invariants
 
-This document details the internal algorithms and structural invariants of `stabilize`, modeled after Jane Street's [`incremental`](https://github.com/janestreet/incremental), [`incr_map`](https://github.com/janestreet/incr_map), [`core`](https://github.com/janestreet/core) (`Timing_wheel`), and [`patdiff`](https://github.com/janestreet/patdiff), upgraded with Hudson River Trading's [`wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop), [`heracles-ql`](https://github.com/hudson-trading/heracles-ql), [`corral`](https://github.com/hudson-trading/corral), [`chronon`](https://github.com/hudson-trading/chronon), and [`wavetools`](https://github.com/hudson-trading/wavetools), live zero-key financial API connectors from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub), and Two Sigma's [`Cook`](https://github.com/twosigma/Cook), [`memento`](https://github.com/twosigma/memento) / [`uberjob`](https://github.com/twosigma/uberjob), [`fastfreeze`](https://github.com/twosigma/fastfreeze), and [`marbles`](https://github.com/twosigma/marbles).
+This document details the internal algorithms and structural invariants of `stabilize`, modeled after Jane Street's [`incremental`](https://github.com/janestreet/incremental), [`incr_map`](https://github.com/janestreet/incr_map), [`core`](https://github.com/janestreet/core) (`Timing_wheel`), and [`patdiff`](https://github.com/janestreet/patdiff), upgraded with Hudson River Trading's [`wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop), [`heracles-ql`](https://github.com/hudson-trading/heracles-ql), [`corral`](https://github.com/hudson-trading/corral), [`chronon`](https://github.com/hudson-trading/chronon), and [`wavetools`](https://github.com/hudson-trading/wavetools), live zero-key financial API connectors from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub), Two Sigma's [`Cook`](https://github.com/twosigma/Cook), [`memento`](https://github.com/twosigma/memento) / [`uberjob`](https://github.com/twosigma/uberjob), [`fastfreeze`](https://github.com/twosigma/fastfreeze), and [`marbles`](https://github.com/twosigma/marbles), and Bloomberg's [`blazingmq`](https://github.com/bloomberg/blazingmq), [`memray`](https://github.com/bloomberg/memray) / [`pytest-memray`](https://github.com/bloomberg/pytest-memray), and [`causal-ts`](https://github.com/bloomberg/causal-ts).
 
 ---
 
@@ -168,5 +168,33 @@ Inspired by Two Sigma's [`Cook`](https://github.com/twosigma/Cook) fair-share ba
 Inspired by Two Sigma's [`marbles`](https://github.com/twosigma/marbles), `stabilize.marbles` replaces opaque `AssertionError` tracebacks with structured diagnostic blocks:
 
 - `assert_marble(condition, note=..., context=..., expected=..., actual=...)` and `assert_dag_invariant(state, note=..., context=...)` raise `MarbleAssertionError` containing the human-readable **Note** (domain rationale), sorted **Context** key-value pairs, **Expected** vs. **Actual** snapshots, and an automatic `patdiff` block whenever string or structured outputs diverge.
+
+---
+
+## 15. High-Assurance Message Queuing (`blazingmq`)
+
+Inspired by Bloomberg's [`blazingmq`](https://github.com/bloomberg/blazingmq), `stabilize.blazingmq` provides a deterministic in-process broker whose live metrics feed directly into `stabilize.State`:
+
+- **Three Routing Modes (`RoutingMode`)**: `PRIORITY` delivers strictly to the highest-priority online consumer and fails over in-flight messages immediately when that consumer goes offline; `FANOUT` maintains independent per-app queues and confirmation cursors; `BROADCAST` delivers fire-and-forget to all currently online consumers without retention.
+- **Poison Pill Quarantine & Backpressure**: messages rejected (`nack`) up to `max_delivery_attempts` transition to `POISON_PILL` and move into `dead_letters`; `dedup_key` suppresses duplicate publishes; high/low watermark thresholds toggle `backpressure_active` with hysteresis and update an attached `State` `Var[QueueMetrics]` (`attach_state(state)`).
+
+---
+
+## 16. Stabilization Memory Profiler & Budget Assertions (`memray`)
+
+Inspired by Bloomberg's [`memray`](https://github.com/bloomberg/memray) and [`pytest-memray`](https://github.com/bloomberg/pytest-memray), `stabilize.memray` wraps Python's built-in `tracemalloc` under a thread-safe lock with zero native or third-party dependencies:
+
+- **`MemoryProfiler` & `profile_stabilize`**: captures exact peak high-watermark delta, post-GC net retained delta (leak signal), logarithmic allocation size histograms, and top allocating `file:line` Python hotspots.
+- **`assert_memory_limit(max_bytes, fn)`**: enforces strict peak allocation budgets in tests and CI pipelines, raising `MemoryLimitExceededError` with a `pytest-memray`-style allocation report on violation.
+
+---
+
+## 17. Multivariate Time-Series Causal Discovery (`causal`)
+
+Inspired by Bloomberg's [`causal-ts`](https://github.com/bloomberg/causal-ts), `stabilize.causal` learns directed lagged causal graphs from stationary and nonstationary multivariate time series using pure-Python OLS partial correlations and Granger F-tests:
+
+- **Nonstationary Time-Index Conditioning (`CDNOTS`-style)**: when `include_time_index=True`, every conditional independence test controls for linear and quadratic time-index covariates in addition to target autoregressive lags, eliminating spurious edges induced by shared secular market trends.
+- **Live Incremental Compilation (`compile_causal_dag`)**: compiles significant discovered edges directly into `stabilize.State` predictive nodes (`unordered_array_fold` over weighted parent `Var` signals) so shocks propagate immediately with strict topological invariants.
+
 
 

@@ -5,6 +5,20 @@ All notable changes to `stabilize` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-31
+
+### Added
+- **High-Assurance Message Queue Broker (`stabilize.blazingmq`)** inspired by `bloomberg/blazingmq`:
+  - `BlazingQueue`, `RoutingMode` (`PRIORITY` failover, multi-app `FANOUT`, `BROADCAST`), `QueueMessage`, `ConsumerHandle`, `DeliveryEvent`, and `QueueMetrics`.
+  - Built-in Poison Pill quarantine (`dead_letters` after `max_delivery_attempts`), `dedup_key` duplicate suppression, TTL expiration, high/low watermark backpressure hysteresis, and live `attach_state(state)` DAG metric observation.
+- **Stabilization Memory Profiler & Budget Assertions (`stabilize.memray`)** inspired by `bloomberg/memray` & `bloomberg/pytest-memray`:
+  - `MemoryProfiler`, `MemoryReport`, `AllocationHotspot`, `HistogramBucket`, `profile_stabilize()`, and `assert_memory_limit()` (`MemoryLimitExceededError`) built over stdlib `tracemalloc` with zero external dependencies.
+  - Captures peak high-watermark KiB, post-GC net retained delta (leak detection), logarithmic allocation histograms, and top Python `file:line` allocating hotspots.
+- **Multivariate Time-Series Causal Structure Discovery (`stabilize.causal`)** inspired by `bloomberg/causal-ts`:
+  - `discover_causal_graph()`, `CausalGraph`, `CausalEdge`, `generate_quant_causal_dataset()`, and `compile_causal_dag()`.
+  - Pure-Python lagged partial correlation & Granger F-tests with toggleable `CDNOTS`-style nonstationary time-index conditioning that suppresses spurious secular drift links, plus direct compilation of discovered causal edges into live `stabilize.State` predictive DAG nodes.
+- **10-Tab Multilingual Web Workbench (`stabilize.webapp`)**: added `BlazingMQWorkbench` (`GET/POST /api/blazingmq`), `MemrayWorkbench` (`GET/POST /api/memray`), and `CausalWorkbench` (`GET/POST /api/causal`), plus the interactive **Messaging, Memory & Causal** tab across English, Korean (`한국어`), and Simplified Chinese (`简体中文`).
+
 ## [0.4.0] - 2026-12-31
 
 ### Added

@@ -62,6 +62,7 @@
           <button type="button" role="tab" id="tab-alerts" class="tab-btn" aria-selected="false" data-panel="panel-alerts" data-i18n="tab.alerts">Alert DSL &amp; Meta-Alerts</button>
           <button type="button" role="tab" id="tab-corral" class="tab-btn" aria-selected="false" data-panel="panel-corral" data-i18n="tab.corral">Structured Concurrency</button>
           <button type="button" role="tab" id="tab-twosigma" class="tab-btn" aria-selected="false" data-panel="panel-twosigma" data-i18n="tab.twosigma">Fair Scheduler &amp; Provenance</button>
+          <button type="button" role="tab" id="tab-bloomberg" class="tab-btn" aria-selected="false" data-panel="panel-bloomberg" data-i18n="tab.bloomberg">Messaging, Memory &amp; Causal</button>
           <button type="button" role="tab" id="tab-diff" class="tab-btn" aria-selected="false" data-panel="panel-diff" data-i18n="tab.diff">Patience Diff</button>
           <button type="button" role="tab" id="tab-bench" class="tab-btn" aria-selected="false" data-panel="panel-bench" data-i18n="tab.bench">Live Benchmarks</button>
         </div>
@@ -955,7 +956,231 @@
           </div>
         </section>
 
-        <!-- TAB 8: PATIENCE DIFF -->
+        <!-- TAB 8: MESSAGING, MEMORY & CAUSAL DAG (BLOOMBERG BLAZINGMQ + MEMRAY + CAUSAL-TS) -->
+        <section id="panel-bloomberg" role="tabpanel" aria-labelledby="tab-bloomberg" hidden="until-found">
+          <div class="panel-body">
+            <!-- Section A: BlazingMQ -->
+            <div class="section-head">
+              <div>
+                <h2 data-i18n-html="bmq.heading">High-Assurance Message Queue (<code>BlazingMQ</code>)</h2>
+                <p class="lead" data-i18n-html="bmq.lead">Priority failover, multi-app Fanout, Broadcast routing, deduplication, high-watermark backpressure, and Poison Pill quarantine feeding live <code>State</code> DAG metrics.</p>
+              </div>
+              <div class="action-row">
+                <button type="button" class="btn-primary" data-bmq-action="poison_drill" data-i18n="bmq.btnPoison">Run Poison-Pill Drill</button>
+                <button type="button" class="btn-scenario" data-bmq-action="burst" data-i18n="bmq.btnBurst">Publish Burst (Backpressure)</button>
+                <button type="button" class="btn-secondary" data-bmq-action="dispatch" data-i18n="bmq.btnDispatch">Dispatch &amp; Process</button>
+                <button type="button" class="btn-ghost" data-bmq-action="reset" data-i18n="bmq.btnReset">Reset Broker</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="bmq-kpis"></div>
+            <p id="bmq-note" class="status-note"></p>
+
+            <div class="workspace-grid">
+              <div class="surface">
+                <h3 data-i18n="bmq.controlsHeading">Routing Strategy &amp; Publish Controls</h3>
+                <form id="bmq-form" class="controls-form">
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="bmq-mode" data-i18n="bmq.lblMode">Routing Mode</label>
+                      <select id="bmq-mode" name="mode">
+                        <option value="PRIORITY">PRIORITY (Failover)</option>
+                        <option value="FANOUT">FANOUT (Multi-App)</option>
+                        <option value="BROADCAST">BROADCAST (Fire &amp; Forget)</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="bmq-symbol" data-i18n="bmq.lblSymbol">Instrument Symbol</label>
+                      <input id="bmq-symbol" name="symbol" type="text" value="BTC-PERP" maxlength="20" required />
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="bmq-dedup" data-i18n="bmq.lblDedup">Dedup Key (optional)</label>
+                    <input id="bmq-dedup" name="dedup_key" type="text" placeholder="tick-42" maxlength="32" />
+                  </div>
+                  <label class="checkbox-row" for="bmq-poison">
+                    <input id="bmq-poison" name="poison" type="checkbox" />
+                    <span data-i18n="bmq.lblPoison">Mark as Malformed Poison Pill</span>
+                  </label>
+                  <button type="submit" class="btn-primary" data-i18n="bmq.publishBtn">Publish Message</button>
+                </form>
+
+                <div class="sub-block">
+                  <h3 data-i18n="bmq.consumersHeading">Registered Consumers (Click to Toggle Failover)</h3>
+                  <div tabindex="0" role="region" data-i18n-aria="bmq.consumersAria" aria-label="BlazingMQ registered consumers table" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="bmq.colConsumer">Consumer</th>
+                          <th scope="col" data-i18n="bmq.colApp">App</th>
+                          <th scope="col" data-i18n="bmq.colPrio">Prio</th>
+                          <th scope="col" data-i18n="bmq.colStats">Conf / Nack</th>
+                          <th scope="col" data-i18n="bmq.colStatus">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody id="bmq-consumers-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div class="surface">
+                <h3 data-i18n="bmq.auditHeading">Broker Event Audit Log</h3>
+                <div id="bmq-events-log" class="fired-log mono"></div>
+
+                <div class="sub-block">
+                  <h3 data-i18n="bmq.dlqHeading">Quarantined Poison Pills (Dead-Letter Queue)</h3>
+                  <div id="bmq-dlq-log" class="fired-log mono"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section B: Memray -->
+            <div class="sub-block">
+              <div class="section-head">
+                <div>
+                  <h2 data-i18n-html="memray.heading">Stabilization Memory Profiler &amp; Budget Guard (<code>Memray</code>)</h2>
+                  <p class="lead" data-i18n-html="memray.lead">Profiles live <code>stabilize</code> DAG cycles with peak high-watermark tracking, logarithmic allocation histograms, Python hotspot ranking, leak detection, and <code>pytest-memray</code>-style memory budget enforcement.</p>
+                </div>
+                <div class="action-row">
+                  <button type="button" class="btn-scenario" id="memray-leak-btn" data-i18n="memray.btnLeak">Trigger Leak Stress</button>
+                </div>
+              </div>
+
+              <div class="kpi-strip" id="memray-kpis"></div>
+              <p id="memray-note" class="status-note"></p>
+
+              <div class="workspace-grid">
+                <div class="surface">
+                  <h3 data-i18n="memray.controlsHeading">Profiling Workload &amp; Budget Cap</h3>
+                  <form id="memray-form" class="controls-form">
+                    <div class="field">
+                      <label for="mr-workload" data-i18n="memray.lblWorkload">Stabilize Workload</label>
+                      <select id="mr-workload" name="workload">
+                        <option value="dag_options" data-i18n="memray.wlDag">Incremental Option Greeks DAG (120 opts × 40 ticks)</option>
+                        <option value="incrmap_book" data-i18n="memray.wlBook">IncrMap L2 Order Book (600 lvls × 120 deltas)</option>
+                        <option value="leak_stress" data-i18n="memray.wlLeak">Intentional Buffer Leak Stress (Leak Detection)</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="mr-limit" data-i18n="memray.lblLimit">Peak Memory Budget (KiB)</label>
+                      <input id="mr-limit" name="limit_kib" type="number" min="32" max="8192" step="32" value="512" required />
+                    </div>
+                    <button type="submit" class="btn-primary" data-i18n="memray.btnRun">Profile Selected Workload</button>
+                  </form>
+
+                  <div class="sub-block">
+                    <h3 data-i18n="memray.histHeading">Allocation Size Histogram</h3>
+                    <div id="memray-hist" class="wheel-levels"></div>
+                  </div>
+                </div>
+
+                <div class="surface">
+                  <h3 data-i18n="memray.hotspotsHeading">Top Allocating Python Hotspots</h3>
+                  <div tabindex="0" role="region" data-i18n-aria="memray.hotspotsAria" aria-label="Memray top allocating Python source locations" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="memray.colLoc">Source Location</th>
+                          <th scope="col" data-i18n="memray.colPeak">Allocated</th>
+                          <th scope="col" data-i18n="memray.colAllocs">Allocs</th>
+                          <th scope="col" data-i18n="memray.colRetained">Retained</th>
+                        </tr>
+                      </thead>
+                      <tbody id="memray-hotspots-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section C: Causal-TS -->
+            <div class="sub-block">
+              <div class="section-head">
+                <div>
+                  <h2 data-i18n-html="causal.heading">Nonstationary Time-Series Causal Discovery (<code>Causal-TS</code>)</h2>
+                  <p class="lead" data-i18n-html="causal.lead">Discovers lagged directed causal graphs (partial correlation &amp; Granger F-tests) with toggleable <code>CDNOTS</code> time-index conditioning to suppress spurious secular trend links, then compiles the graph into a live <code>stabilize.State</code> predictive DAG.</p>
+                </div>
+                <div class="action-row">
+                  <button type="button" class="btn-scenario" id="causal-toggle-btn" data-i18n="causal.btnToggle">Compare CDNOTS On / Off</button>
+                </div>
+              </div>
+
+              <div class="kpi-strip" id="causal-kpis"></div>
+              <p id="causal-note" class="status-note"></p>
+
+              <div class="workspace-grid">
+                <div class="surface">
+                  <h3 data-i18n="causal.controlsHeading">Discovery Parameters &amp; Live DAG Shock</h3>
+                  <form id="causal-form" class="controls-form">
+                    <label class="checkbox-row" for="cs-cdnots">
+                      <input id="cs-cdnots" name="include_time_index" type="checkbox" checked />
+                      <span data-i18n="causal.lblCdnots">CDNOTS Time-Index Conditioning (Suppress Spurious Drift)</span>
+                    </label>
+                    <div class="field-split">
+                      <div class="field">
+                        <label for="cs-trend" data-i18n="causal.lblTrend">Shared Secular Trend Strength</label>
+                        <input id="cs-trend" name="trend_strength" type="number" min="0" max="0.25" step="0.02" value="0.08" required />
+                      </div>
+                      <div class="field">
+                        <label for="cs-lag" data-i18n="causal.lblLag">Max Lag (Ticks)</label>
+                        <input id="cs-lag" name="max_lag" type="number" min="1" max="3" step="1" value="2" required />
+                      </div>
+                    </div>
+                    <div class="field-split">
+                      <div class="field">
+                        <label for="cs-shock-var" data-i18n="causal.lblShockVar">Shock Input Node</label>
+                        <select id="cs-shock-var" name="shock_var">
+                          <option value="EFFR_SHOCK">EFFR_SHOCK</option>
+                          <option value="VIX">VIX</option>
+                          <option value="BTC_RET">BTC_RET</option>
+                          <option value="ETH_RET">ETH_RET</option>
+                          <option value="GOLD_DRIFT">GOLD_DRIFT</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="cs-shock-sigma" data-i18n="causal.lblShockSigma">Shock Magnitude (σ)</label>
+                        <input id="cs-shock-sigma" name="shock_sigma" type="number" min="-5" max="5" step="0.5" value="1.5" required />
+                      </div>
+                    </div>
+                    <button type="submit" class="btn-primary" data-i18n="causal.btnRun">Discover Causal DAG</button>
+                  </form>
+
+                  <div class="sub-block">
+                    <h3 data-i18n="causal.predHeading">Compiled stabilize.State Live Shock Predictions</h3>
+                    <div id="causal-preds" class="wheel-levels"></div>
+                  </div>
+                </div>
+
+                <div class="surface">
+                  <h3 data-i18n="causal.graphHeading">Discovered Causal Graph &amp; Live DAG Propagation</h3>
+                  <div class="corral-viewport">
+                    <svg id="causal-svg" role="img" data-i18n-aria="causal.svgAria" aria-label="Discovered lagged multivariate time-series causal DAG"></svg>
+                  </div>
+
+                  <div class="sub-block">
+                    <h3 data-i18n="causal.edgesHeading">Significant Lagged Causal Edges</h3>
+                    <div tabindex="0" role="region" data-i18n-aria="causal.edgesAria" aria-label="Significant discovered lagged causal edges table" class="table-wrapper compact-table">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th scope="col" data-i18n="causal.colEdge">Directed Edge</th>
+                            <th scope="col" data-i18n="causal.colParcorr">ParCorr</th>
+                            <th scope="col" data-i18n="causal.colFstat">F-stat</th>
+                            <th scope="col" data-i18n="causal.colPval">p-value</th>
+                          </tr>
+                        </thead>
+                        <tbody id="causal-edges-body"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 9: PATIENCE DIFF -->
         <section id="panel-diff" role="tabpanel" aria-labelledby="tab-diff" hidden="until-found">
           <div class="panel-body">
             <div class="section-head">
@@ -1033,7 +1258,7 @@
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <span data-i18n-html="footer.copy"><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street, Hudson River Trading &amp; Two Sigma.</span>
+      <span data-i18n-html="footer.copy"><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street, Hudson River Trading, Two Sigma &amp; Bloomberg.</span>
       <a href="https://github.com/ohhyeongeun/stabilize" target="_blank" rel="noopener noreferrer">github.com/ohhyeongeun/stabilize</a>
     </div>
   </footer>

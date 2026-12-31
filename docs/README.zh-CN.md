@@ -8,15 +8,15 @@
 
 [English](../README.md) · [한국어](README.ko.md) · **简体中文**
 
-**面向 Python 的无毛刺自适应增量计算 (Self-Adjusting Computation) 引擎** — 提供动态增量 DAG、增量差分 L2/L3 订单簿 (`IncrMap` / `L3BookBuilder`)、分层时间轮 (`TimingWheel`)、类型安全 Python 告警 DSL 与元告警、确定性结构化并发 (`corral`)、主导资源公平调度器 (`Cook` DRF)、SHA-256 内容寻址血缘缓存与 FastFreeze 快照 (`memento`)、上下文诊断断言 (`marbles`)、Patience Diff、快照期望测试、实时金融 API 流、Perfetto/Speedscope/VCD/HTML 性能追踪与 9 标签交互式 Web 工作台。
+**面向 Python 的无毛刺自适应增量计算 (Self-Adjusting Computation) 引擎** — 提供动态增量 DAG、增量差分 L2/L3 订单簿 (`IncrMap` / `L3BookBuilder`)、分层时间轮 (`TimingWheel`)、类型安全 Python 告警 DSL 与元告警、确定性结构化并发 (`corral`)、主导资源公平调度器 (`Cook` DRF)、SHA-256 内容寻址血缘缓存与 FastFreeze 快照 (`memento`)、上下文诊断断言 (`marbles`)、高可靠消息队列代理 (`blazingmq`)、高水位内存分析与预算守卫 (`memray`)、非平稳时间序列因果发现 (`causal`)、Patience Diff、快照期望测试、实时金融 API 流与 10 标签交互式 Web 工作台。
 
-融合 [Jane Street (`github.com/janestreet`)](https://github.com/janestreet)、[Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading) 与 [Two Sigma (`github.com/twosigma`)](https://github.com/twosigma) 的开源工程体系，采用纯 Python 3.10+ 严格类型实现，**零第三方运行时依赖**。
+融合 [Jane Street (`github.com/janestreet`)](https://github.com/janestreet)、[Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading)、[Two Sigma (`github.com/twosigma`)](https://github.com/twosigma) 与 [Bloomberg (`github.com/bloomberg`)](https://github.com/bloomberg) 的开源工程体系，采用纯 Python 3.10+ 严格类型实现，**零第三方运行时依赖**。
 
 ---
 
 ## 在线交互式 Web 工作台
 
-可直接在浏览器中体验由真实 Python `stabilize` 引擎与 [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) 免密钥官方金融 API 实时流驱动的 9 大交互式模块（支持 English / 한국어 / 简体中文 实时切换）：
+可直接在浏览器中体验由真实 Python `stabilize` 引擎与 [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) 免密钥官方金融 API 实时流驱动的 10 大交互式模块（支持 English / 한국어 / 简体中文 实时切换）：
 
 - **在线地址：** https://stabilize-workbench-4t5wmjiylq-de.a.run.app/?lang=zh
 
@@ -27,12 +27,13 @@
 5. **告警 DSL 与元告警**：类型安全 Python 告警表达式编译为 MetricsQL 与增量 DAG（支持 `for_cycles` 迟滞），并通过元告警自动发现规则抖动与持续告警风暴
 6. **结构化并发 (`Corral`)**：基于 `TimingWheel` 虚拟时钟的 `any_of` 网关连接竞态、自动取消兄弟任务（零任务泄漏）与实时 SVG 甘特时间轴
 7. **公平调度与血缘快照 (`Cook` · `Memento` · `FastFreeze`)**：CPU/RAM/GPU 主导资源公平性 (DRF) 调度与抢占模拟器、SHA-256 内容寻址血缘缓存（震荡输入零重算命中）、FastFreeze DAG 状态冻结/回滚及 Patience Diff 差异对比
-8. **Patience Diff 对比器**：唯一行 LIS 锚点对齐及词级精细高亮对比
-9. **实时性能基准**：在服务端实时对比增量稳定化与全量重算的真实加速倍率
+8. **消息队列 · 内存 · 因果图 (`BlazingMQ` · `Memray` · `Causal-TS`)**：优先级故障转移/多应用扇出/毒丸消息隔离/高水位背压代理、峰值高水位与泄漏检测内存分析器、`CDNOTS` 非平稳因果 DAG 发现与实时 `State` 冲击传导预测
+9. **Patience Diff 对比器**：唯一行 LIS 锚点对齐及词级精细高亮对比
+10. **实时性能基准**：在服务端实时对比增量稳定化与全量重算的真实加速倍率
 
 ---
 
-## 源自 `github.com/janestreet`、`github.com/hudson-trading` 与 `github.com/twosigma` 的核心设计
+## 源自 `janestreet`、`hudson-trading`、`twosigma` 与 `bloomberg` 的核心设计
 
 ### Jane Street (`github.com/janestreet`)
 
@@ -60,6 +61,14 @@
 | [`cook.py`](../src/stabilize/cook.py) | [`twosigma/Cook`](https://github.com/twosigma/Cook) | 主导资源公平性 (DRF) 多资源调度器 (`CookScheduler`、CPU/RAM/GPU `ResourcePool`)，按最低主导份额分配集群算力并通过智能抢占 (preemption) 防止队头饥饿 |
 | [`memento.py`](../src/stabilize/memento.py) | [`twosigma/memento`](https://github.com/twosigma/memento), [`uberjob`](https://github.com/twosigma/uberjob) & [`fastfreeze`](https://github.com/twosigma/fastfreeze) | 规范化 SHA-256 `(函数名, 版本, 输入)` 内容寻址血缘缓存 (`MementoStore`、`memento_map`、`memento_map2`，支持可选 JSON 磁盘持久化) 与 `CheckpointManager` (`freeze` / `restore` + Patience Diff) |
 | [`marbles.py`](../src/stabilize/marbles.py) | [`twosigma/marbles`](https://github.com/twosigma/marbles) | 附带 `Note`、`Context`、`Expected`/`Actual` 及自动 Patience Diff 的上下文诊断断言 (`assert_marble`、`assert_dag_invariant`、`MarbleAssertionError`) |
+
+### Bloomberg (`github.com/bloomberg`)
+
+| `stabilize` 模块 | Bloomberg 对应项目 | 核心算法特性 |
+|---|---|---|
+| [`blazingmq.py`](../src/stabilize/blazingmq.py) | [`bloomberg/blazingmq`](https://github.com/bloomberg/blazingmq) | 高可靠消息代理 (`BlazingQueue`)，支持 `PRIORITY` 故障转移、多应用 `FANOUT` 与 `BROADCAST` 路由、`dedup_key` 去重、高低水位背压、毒丸消息 (`dead_letters`) 隔离并实时绑定 `State` DAG 指标 |
+| [`memray.py`](../src/stabilize/memray.py) | [`bloomberg/memray`](https://github.com/bloomberg/memray) & [`pytest-memray`](https://github.com/bloomberg/pytest-memray) | 零依赖 `tracemalloc` 内存分析器 (`MemoryProfiler`、`profile_stabilize`、`assert_memory_limit`)，追踪峰值高水位、GC 后净驻留泄漏信号、对数分布直方图、热点行定位及内存预算断言 |
+| [`causal.py`](../src/stabilize/causal.py) | [`bloomberg/causal-ts`](https://github.com/bloomberg/causal-ts) | 多变量时间序列滞后偏相关与格兰杰 F 检验因果发现 (`discover_causal_graph`)，支持 `CDNOTS` 时间索引条件化剔除伪趋势边并直接编译为实时 `State` 预测 DAG (`compile_causal_dag`) |
 
 ---
 
