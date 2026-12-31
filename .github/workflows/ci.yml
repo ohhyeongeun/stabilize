@@ -32,10 +32,10 @@ jobs:
           pip install -e ".[dev]"
 
       - name: Lint with ruff
-        run: ruff check src tests examples
+        run: ruff check src tests examples main.py
 
       - name: Type-check with mypy --strict
-        run: mypy --strict src tests examples
+        run: mypy --strict src tests examples main.py
 
       - name: Run test suite & differential oracle
         run: pytest -v

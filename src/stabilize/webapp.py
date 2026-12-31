@@ -1,0 +1,946 @@
+"""Zero-dependency HTTP web application server for ``stabilize``.
+
+Exposes live interactive workspaces backed directly by the Python ``stabilize``
+engine (``State``, ``IncrMap``, ``TimingWheel``, ``Clock``, ``Tracer``,
+``patdiff``, and ``run_benchmarks``) with bounded LRU session isolation.
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import random
+import threading
+import time
+import uuid
+from collections import OrderedDict
+from dataclasses import dataclass
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from stabilize.cli import OptionGreeks, bs_greeks, run_benchmarks
+from stabilize.clock import Clock
+from stabilize.cutoff import Cutoff
+from stabilize.engine import Incr, Observer, State, Var
+from stabilize.incr_map import MapVar
+from stabilize.patdiff import DiffOp, format_patdiff, patience_diff, refine_words
+from stabilize.timing_wheel import Alarm, TimingWheel
+from stabilize.trace import Tracer, export_dot
+
+WEB_DIR = Path(__file__).resolve().parent / "web"
+MAX_SESSIONS = 128
+MAX_BODY_BYTES = 262_144  # 256 KiB
+
+
+# ---------------------------------------------------------------------------
+# Per-Session Interactive Engine Workspaces
+# ---------------------------------------------------------------------------
+
+
+class PortfolioWorkbench:
+    """Live interactive Option Greeks + Dynamic Bind + Clock + Tracer DAG."""
+
+    def __init__(self, cutoff_tol: float = 0.05) -> None:
+        self.cutoff_tol = max(0.0, cutoff_tol)
+        self.tracer = Tracer(max_cycles=64)
+        self.state = State(tracer=self.tracer)
+        self.clock = Clock(self.state, start=0.0, tick_duration=0.01)
+
+        self.aapl_spot: Var[float] = self.state.var(
+            190.0, cutoff=Cutoff.abs_tol(self.cutoff_tol), label="spot:AAPL"
+        )
+        self.nvda_spot: Var[float] = self.state.var(
+            135.0, cutoff=Cutoff.abs_tol(self.cutoff_tol), label="spot:NVDA"
+        )
+        self.vix: Var[float] = self.state.var(
+            16.0, cutoff=Cutoff.abs_tol(0.1), label="VIX"
+        )
+        self.rate: Var[float] = self.state.var(
+            0.045, cutoff=Cutoff.abs_tol(1e-5), label="rate"
+        )
+        self.denom: Var[float] = self.state.var(2.0, label="guard:denom")
+        self.use_inv: Var[bool] = self.state.var(True, label="guard:enabled")
+
+        self.tau: Incr[float] = self.clock.watch_now().map(
+            lambda t: max(0.01, 0.25 - t * 0.002),
+            cutoff=Cutoff.abs_tol(1e-6),
+            label="tau",
+        )
+        self.regime: Incr[str] = self.vix.watch().map(
+            lambda v: "STRESS" if v >= 25.0 else "NORMAL",
+            cutoff=Cutoff.equal(),
+            label="vol_regime",
+        )
+
+        def _eff_vol(r: str) -> Incr[float]:
+            if r == "STRESS":
+                return self.vix.watch().map(
+                    lambda v: (v / 100.0) * 1.25, label="stress_vol"
+                )
+            return self.vix.watch().map(lambda v: v / 100.0, label="normal_vol")
+
+        self.eff_vol: Incr[float] = self.state.bind(
+            self.regime, _eff_vol, label="effective_vol"
+        )
+
+        # Safe dynamic division node proving zero phantom recomputations
+        def _safe_branch(enabled: bool) -> Incr[float]:
+            if not enabled:
+                return self.state.const(0.0, label="safe_fallback")
+            return self.denom.watch().map(lambda d: round(1.0 / d, 4), label="inv_denom")
+
+        self.safe_ratio: Incr[float] = self.state.bind(
+            self.use_inv.watch(), _safe_branch, label="safe_div"
+        )
+
+        self.aapl_call: Incr[OptionGreeks] = self.state.map3(
+            self.aapl_spot.watch(),
+            self.eff_vol,
+            self.tau,
+            lambda s, v, t: bs_greeks(
+                s, 195.0, t, self.rate.stabilized_value, v, qty=100.0, is_call=True
+            ),
+            label="AAPL_195C",
+        )
+        self.nvda_put: Incr[OptionGreeks] = self.state.map3(
+            self.nvda_spot.watch(),
+            self.eff_vol,
+            self.tau,
+            lambda s, v, t: bs_greeks(
+                s, 130.0, t, self.rate.stabilized_value, v, qty=150.0, is_call=False
+            ),
+            label="NVDA_130P",
+        )
+        self.net_pv: Incr[float] = self.state.map2(
+            self.aapl_call,
+            self.nvda_put,
+            lambda a, n: round(a.position_value + n.position_value, 2),
+            label="net_pv",
+        )
+        self.net_delta: Incr[float] = self.state.map2(
+            self.aapl_call,
+            self.nvda_put,
+            lambda a, n: round(a.position_delta + n.position_delta, 3),
+            label="net_delta",
+        )
+        self.net_gamma: Incr[float] = self.state.map2(
+            self.aapl_call,
+            self.nvda_put,
+            lambda a, n: round(a.position_gamma + n.position_gamma, 4),
+            label="net_gamma",
+        )
+        self.alert: Incr[str] = self.state.if_(
+            self.net_delta.map(lambda d: abs(d) > 35.0, label="delta_breach"),
+            self.state.const("HEDGE_REQUIRED", label="alert:hedge"),
+            self.state.const("BALANCED", label="alert:ok"),
+            label="risk_alert",
+        )
+
+        self.obs_regime: Observer[str] = self.state.observe(self.regime)
+        self.obs_vol: Observer[float] = self.state.observe(self.eff_vol)
+        self.obs_aapl: Observer[OptionGreeks] = self.state.observe(self.aapl_call)
+        self.obs_nvda: Observer[OptionGreeks] = self.state.observe(self.nvda_put)
+        self.obs_pv: Observer[float] = self.state.observe(self.net_pv)
+        self.obs_delta: Observer[float] = self.state.observe(self.net_delta)
+        self.obs_gamma: Observer[float] = self.state.observe(self.net_gamma)
+        self.obs_alert: Observer[str] = self.state.observe(self.alert)
+        self.obs_safe: Observer[float] = self.state.observe(self.safe_ratio)
+
+        self.last_note: str = "Initialized portfolio DAG and stabilized."
+        self.prev_snapshot_text: str = ""
+        self.last_diff: str = ""
+        self.state.stabilize()
+        self.state.check_invariants()
+        self.prev_snapshot_text = self._snapshot_text()
+
+    def _snapshot_text(self) -> str:
+        return "\n".join(
+            [
+                f"clock: {self.clock.now:.2f}d",
+                f"regime: {self.obs_regime.value()}",
+                f"eff_vol: {self.obs_vol.value() * 100:.2f}%",
+                f"AAPL_spot: {self.aapl_spot.value:.2f}",
+                f"NVDA_spot: {self.nvda_spot.value:.2f}",
+                f"VIX: {self.vix.value:.2f}",
+                f"net_pv: {self.obs_pv.value():,.2f}",
+                f"net_delta: {self.obs_delta.value():+.3f}",
+                f"net_gamma: {self.obs_gamma.value():+.4f}",
+                f"risk_alert: {self.obs_alert.value()}",
+                f"safe_div: {self.obs_safe.value():.4f}",
+            ]
+        )
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "update"))
+        if action == "reset":
+            tol = float(payload.get("cutoff_tol", self.cutoff_tol))
+            self.__init__(cutoff_tol=tol)  # type: ignore[misc]
+            return self.to_dict()
+
+        if "cutoff_tol" in payload:
+            tol = max(0.0, float(payload["cutoff_tol"]))
+            self.cutoff_tol = tol
+            self.aapl_spot.watch().set_cutoff(Cutoff.abs_tol(tol))
+            self.nvda_spot.watch().set_cutoff(Cutoff.abs_tol(tol))
+
+        if action == "noise":
+            bump = min(0.02, self.cutoff_tol * 0.4) if self.cutoff_tol > 0 else 0.02
+            self.aapl_spot.set(round(self.aapl_spot.value + bump, 4))
+            self.last_note = (
+                f"Applied sub-cutoff tick AAPL +{bump:.4f} "
+                f"(tolerance {self.cutoff_tol:.4f}) — downstream pruned."
+            )
+        elif action == "rally":
+            self.aapl_spot.set(round(self.aapl_spot.value + 6.5, 2))
+            self.last_note = (
+                f"AAPL jumped to {self.aapl_spot.value:.2f} — NVDA branch remained untouched."
+            )
+        elif action == "vix_spike":
+            new_vix = 28.5 if self.vix.value < 25.0 else 15.5
+            self.vix.set(new_vix)
+            self.clock.advance_clock_by(2.0)
+            target = "STRESS" if new_vix >= 25.0 else "NORMAL"
+            self.last_note = (
+                f"VIX moved to {new_vix:.1f} & Clock +2.0d — bind rewired graph to {target} "
+                f"and invalidated old RHS scope."
+            )
+        elif action == "phantom_safe_div":
+            if self.use_inv.value:
+                self.denom.set(0.0)
+                self.use_inv.set(False)
+                self.last_note = (
+                    "Simultaneously set denom=0.0 and disabled guard: bind.lhs_change ran "
+                    "before inv_denom (zero phantom ZeroDivisionError)."
+                )
+            else:
+                self.denom.set(2.5)
+                self.use_inv.set(True)
+                self.last_note = "Restored denom=2.5 and re-enabled dynamic inverse branch."
+        else:
+            if "aapl" in payload:
+                self.aapl_spot.set(float(payload["aapl"]))
+            if "nvda" in payload:
+                self.nvda_spot.set(float(payload["nvda"]))
+            if "vix" in payload:
+                self.vix.set(float(payload["vix"]))
+            if "rate" in payload:
+                self.rate.set(float(payload["rate"]))
+            if "advance_days" in payload:
+                dt = max(0.0, float(payload["advance_days"]))
+                if dt > 0:
+                    self.clock.advance_clock_by(dt)
+            self.last_note = "Stabilized updated market parameters."
+
+        self.state.stabilize()
+        self.state.check_invariants()
+        cur_snap = self._snapshot_text()
+        self.last_diff = format_patdiff(
+            self.prev_snapshot_text,
+            cur_snap,
+            old_label=f"cycle #{max(1, self.state.stabilization_num - 1)}",
+            new_label=f"cycle #{self.state.stabilization_num}",
+        )
+        self.prev_snapshot_text = cur_snap
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        nodes = self.state.necessary_nodes()
+        node_ids = {n.id for n in nodes}
+        aapl_g = self.obs_aapl.value()
+        nvda_g = self.obs_nvda.value()
+        st = self.state.stats
+        return {
+            "inputs": {
+                "aapl": round(self.aapl_spot.value, 4),
+                "nvda": round(self.nvda_spot.value, 4),
+                "vix": round(self.vix.value, 2),
+                "rate": round(self.rate.value, 4),
+                "clock_days": round(self.clock.now, 2),
+                "cutoff_tol": self.cutoff_tol,
+                "denom": self.denom.value,
+                "use_inv": self.use_inv.value,
+            },
+            "metrics": {
+                "regime": self.obs_regime.value(),
+                "eff_vol_pct": round(self.obs_vol.value() * 100.0, 2),
+                "net_pv": self.obs_pv.value(),
+                "net_delta": self.obs_delta.value(),
+                "net_gamma": self.obs_gamma.value(),
+                "risk_alert": self.obs_alert.value(),
+                "safe_ratio": self.obs_safe.value(),
+                "aapl_call": {
+                    "price": round(aapl_g.price, 3),
+                    "delta": round(aapl_g.delta, 4),
+                    "gamma": round(aapl_g.gamma, 5),
+                    "vega": round(aapl_g.vega, 4),
+                    "position_value": round(aapl_g.position_value, 2),
+                },
+                "nvda_put": {
+                    "price": round(nvda_g.price, 3),
+                    "delta": round(nvda_g.delta, 4),
+                    "gamma": round(nvda_g.gamma, 5),
+                    "vega": round(nvda_g.vega, 4),
+                    "position_value": round(nvda_g.position_value, 2),
+                },
+            },
+            "stats": {
+                "stabilizations": st.stabilizations,
+                "necessary_nodes": len(nodes),
+                "total_recomputed": st.num_nodes_recomputed,
+                "total_cutoff": st.num_nodes_cutoff,
+                "total_invalidated": st.num_nodes_invalidated,
+                "height_adjustments": st.num_height_adjustments,
+                "invariants_ok": True,
+            },
+            "note": self.last_note,
+            "patdiff": self.last_diff,
+            "nodes": [
+                {
+                    "id": n.id,
+                    "label": n.label or f"{n.kind_name}#{n.id}",
+                    "kind": n.kind_name,
+                    "height": n.height,
+                    "observed": bool(n.observers),
+                    "changed_at": n.changed_at,
+                    "recomputed_at": n.recomputed_at,
+                    "cutoff": n.cutoff.name,
+                    "value": repr(n._value)[:72],
+                }
+                for n in nodes
+            ],
+            "edges": [
+                {"src": child.id, "dst": n.id}
+                for n in nodes
+                for _idx, child in n.iter_indexed_children()
+                if child.id in node_ids
+            ],
+            "cycles": [
+                {
+                    "num": c.stabilization_num,
+                    "dur_us": round(c.duration_ns / 1000.0, 2),
+                    "recomputed": c.num_recomputed,
+                    "changed": c.num_changed,
+                    "cutoff": c.num_cutoff,
+                    "events": [
+                        {
+                            "id": e.node_id,
+                            "label": e.label,
+                            "kind": e.kind,
+                            "height": e.height,
+                            "outcome": e.outcome,
+                            "dur_us": round(e.duration_ns / 1000.0, 2),
+                        }
+                        for e in c.events
+                    ],
+                }
+                for c in self.tracer.cycles[-24:]
+            ],
+        }
+
+
+class OrderBookWorkbench:
+    """Live interactive Level-2 Order Book powered by ``MapVar`` / ``IncrMap``."""
+
+    def __init__(self) -> None:
+        self.state = State()
+        self.map_evals = 0
+        self.last_tick_map_evals = 0
+        self.last_note = "Initialized L2 order book with 10 bid & 10 ask levels."
+        self.rng = random.Random(101)
+
+        init_bids = {round(100.00 - i * 0.05, 2): float(120 + i * 45) for i in range(10)}
+        init_asks = {round(100.05 + i * 0.05, 2): float(100 + i * 40) for i in range(10)}
+        self.bids: MapVar[float, float] = MapVar(self.state, init_bids, label="bids")
+        self.asks: MapVar[float, float] = MapVar(self.state, init_asks, label="asks")
+
+        self.bid_band = self.bids.watch().subrange(
+            self.state.const((99.80, 100.05)), label="near_bids"
+        )
+        self.ask_band = self.asks.watch().subrange(
+            self.state.const((100.00, 100.25)), label="near_asks"
+        )
+
+        def _notional(px: float, qty: float) -> float:
+            self.map_evals += 1
+            return round(px * qty, 2)
+
+        self.bid_notional = (
+            self.bid_band.map_values(_notional, label="bid_notional")
+            .unordered_fold(
+                init=0.0,
+                add=lambda acc, _px, v: acc + v,
+                remove=lambda acc, _px, v: acc - v,
+                cutoff=Cutoff.abs_tol(1e-6),
+                label="near_bid_notional",
+            )
+        )
+        self.ask_notional = (
+            self.ask_band.map_values(_notional, label="ask_notional")
+            .unordered_fold(
+                init=0.0,
+                add=lambda acc, _px, v: acc + v,
+                remove=lambda acc, _px, v: acc - v,
+                cutoff=Cutoff.abs_tol(1e-6),
+                label="near_ask_notional",
+            )
+        )
+        self.imbalance = self.state.map2(
+            self.bid_notional,
+            self.ask_notional,
+            lambda b, a: (b - a) / (b + a) if (b + a) > 0 else 0.0,
+            label="imbalance",
+        )
+        self.obs_bid = self.state.observe(self.bid_notional)
+        self.obs_ask = self.state.observe(self.ask_notional)
+        self.obs_imb = self.state.observe(self.imbalance)
+        self.state.stabilize()
+        self.last_tick_map_evals = self.map_evals
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "quote"))
+        if action == "reset":
+            self.__init__()  # type: ignore[misc]
+            return self.to_dict()
+
+        before_evals = self.map_evals
+        if action == "off_touch":
+            self.bids.set(99.55, round(self.bids.get(99.55, 500.0) or 500.0, 1) + 250.0)
+            self.last_note = (
+                "Updated deep off-touch bid ($99.55) outside near-touch band — "
+                "0 map_values calls & imbalance cut off."
+            )
+        elif action == "sweep_ask":
+            if len(self.asks) > 0:
+                best = min(self.asks.data.keys())
+                self.asks.remove(best)
+                self.last_note = f"Swept best ask level at ${best:.2f}."
+            else:
+                self.last_note = "Ask book is empty; reset to replenish."
+        elif action == "burst":
+            n = max(1, min(200, int(payload.get("count", 50))))
+            for _ in range(n):
+                if self.rng.random() < 0.5:
+                    px = round(100.00 - self.rng.randint(0, 9) * 0.05, 2)
+                    self.bids.set(px, float(self.rng.randint(40, 600)))
+                else:
+                    px = round(100.05 + self.rng.randint(0, 9) * 0.05, 2)
+                    self.asks.set(px, float(self.rng.randint(40, 600)))
+            self.last_note = f"Coalesced {n} quote mutations into a single O(|delta|) cycle."
+        else:
+            side = str(payload.get("side", "bid"))
+            price = round(float(payload.get("price", 100.00)), 2)
+            qty = float(payload.get("qty", 150.0))
+            target = self.bids if side == "bid" else self.asks
+            if qty <= 0:
+                target.remove(price)
+                self.last_note = f"Removed {side} level at ${price:.2f}."
+            else:
+                target.set(price, qty)
+                self.last_note = f"Set {side} level ${price:.2f} -> {qty:.0f} shares."
+
+        self.state.stabilize()
+        self.state.check_invariants()
+        self.last_tick_map_evals = self.map_evals - before_evals
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        bids_sorted = sorted(self.bids.data.items(), key=lambda kv: -kv[0])
+        asks_sorted = sorted(self.asks.data.items(), key=lambda kv: kv[0])
+        best_bid = bids_sorted[0][0] if bids_sorted else 0.0
+        best_ask = asks_sorted[0][0] if asks_sorted else 0.0
+        spread = round(best_ask - best_bid, 4) if (bids_sorted and asks_sorted) else 0.0
+        return {
+            "bids": [
+                {"price": px, "qty": q, "in_band": 99.80 <= px <= 100.05}
+                for px, q in bids_sorted
+            ],
+            "asks": [
+                {"price": px, "qty": q, "in_band": 100.00 <= px <= 100.25}
+                for px, q in asks_sorted
+            ],
+            "best_bid": best_bid,
+            "best_ask": best_ask,
+            "spread": spread,
+            "near_bid_notional": round(self.obs_bid.value(), 2),
+            "near_ask_notional": round(self.obs_ask.value(), 2),
+            "imbalance": round(self.obs_imb.value(), 4),
+            "total_levels": len(bids_sorted) + len(asks_sorted),
+            "last_tick_map_evals": self.last_tick_map_evals,
+            "total_map_evals": self.map_evals,
+            "stabilizations": self.state.stabilization_num,
+            "note": self.last_note,
+        }
+
+
+@dataclass(slots=True)
+class _WheelAlarmEntry:
+    alarm_id: int
+    label: str
+    at_tick: int
+    alarm: Alarm[str]
+
+
+class TimingWheelWorkbench:
+    """Live interactive hierarchical ``TimingWheel`` visualizer."""
+
+    def __init__(self) -> None:
+        self.wheel: TimingWheel[str] = TimingWheel(start_tick=0, level_bits=(6, 4, 4))
+        self._next_id = 1
+        self.entries: dict[int, _WheelAlarmEntry] = {}
+        self.fired_log: list[dict[str, Any]] = []
+        self.last_note = "Initialized 3-level hierarchical TimingWheel (level_bits=(6, 4, 4))."
+        for tick, lbl in [
+            (8, "market-open-ping"),
+            (25, "quote-ttl-check"),
+            (64, "level1-cascade-boundary"),
+            (180, "risk-snapshot-fix"),
+            (620, "eod-settlement-timer"),
+        ]:
+            self._schedule(tick, lbl)
+
+    def _schedule(self, at_tick: int, label: str) -> None:
+        aid = self._next_id
+        self._next_id += 1
+        alarm = self.wheel.add(at_tick, f"#{aid} {label}")
+        self.entries[aid] = _WheelAlarmEntry(
+            alarm_id=aid, label=label, at_tick=alarm.at_tick, alarm=alarm
+        )
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "advance"))
+        if action == "reset":
+            self.__init__()  # type: ignore[misc]
+            return self.to_dict()
+        if action == "add":
+            delay = max(0, int(payload.get("delay", 15)))
+            label = str(payload.get("label", "custom-alarm")).strip()[:40] or "custom-alarm"
+            target_tick = self.wheel.now_tick + delay
+            self._schedule(target_tick, label)
+            self.last_note = f"Scheduled '{label}' at tick {target_tick} (O(1) wheel insert)."
+        elif action == "cancel":
+            aid = int(payload.get("alarm_id", 0))
+            entry = self.entries.get(aid)
+            if entry is not None and self.wheel.remove(entry.alarm):
+                self.last_note = f"Cancelled alarm #{aid} ('{entry.label}') in O(1)."
+            else:
+                self.last_note = f"Alarm #{aid} is no longer scheduled."
+        else:
+            step = max(1, min(2000, int(payload.get("step", 25))))
+            target = self.wheel.now_tick + step
+            fired = self.wheel.advance_clock_to(target)
+            for al in fired:
+                self.fired_log.append({"at_tick": al.at_tick, "value": al.value})
+            self.fired_log = self.fired_log[-40:]
+            self.last_note = f"Advanced wheel to tick {target}; fired {len(fired)} alarm(s)."
+        self.wheel.check_invariant()
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        levels: list[dict[str, Any]] = []
+        for lvl_idx, wheel_slots in enumerate(self.wheel._wheels):
+            live_in_lvl = sum(
+                1 for bucket in wheel_slots for a in bucket if not a.is_cancelled
+            )
+            occupied_slots = sum(
+                1 for bucket in wheel_slots if any(not a.is_cancelled for a in bucket)
+            )
+            levels.append(
+                {
+                    "level": lvl_idx,
+                    "bits": self.wheel.level_bits[lvl_idx],
+                    "num_slots": len(wheel_slots),
+                    "span_ticks": self.wheel._spans[lvl_idx],
+                    "live_alarms": live_in_lvl,
+                    "occupied_slots": occupied_slots,
+                }
+            )
+        overflow_live = sum(1 for a in self.wheel._overflow if not a.is_cancelled)
+        scheduled: list[dict[str, Any]] = [
+            {
+                "id": e.alarm_id,
+                "label": e.label,
+                "at_tick": e.at_tick,
+                "delta": max(0, e.at_tick - self.wheel.now_tick),
+                "level": e.alarm._level,
+                "slot": e.alarm._slot,
+            }
+            for e in self.entries.values()
+            if e.alarm.is_scheduled
+        ]
+        scheduled.sort(key=lambda x: (int(x["at_tick"]), int(x["id"])))
+        return {
+            "now_tick": self.wheel.now_tick,
+            "scheduled_count": len(self.wheel),
+            "next_alarm_tick": self.wheel.next_alarm_tick(),
+            "levels": levels,
+            "overflow_alarms": overflow_live,
+            "scheduled": scheduled,
+            "fired_log": list(reversed(self.fired_log)),
+            "note": self.last_note,
+        }
+
+
+class SessionBundle:
+    """Isolated per-browser session holding live Python engine instances."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.portfolio = PortfolioWorkbench()
+        self.orderbook = OrderBookWorkbench()
+        self.wheel = TimingWheelWorkbench()
+        self.last_used = time.monotonic()
+
+
+class SessionManager:
+    """Thread-safe bounded LRU store of active interactive sessions."""
+
+    def __init__(self, max_sessions: int = MAX_SESSIONS) -> None:
+        self._lock = threading.Lock()
+        self._sessions: OrderedDict[str, SessionBundle] = OrderedDict()
+        self._max_sessions = max_sessions
+
+    def get_or_create(self, session_id: str | None) -> tuple[str, SessionBundle]:
+        sid = (session_id or "").strip()
+        if not sid or len(sid) > 64:
+            sid = uuid.uuid4().hex
+        with self._lock:
+            bundle = self._sessions.get(sid)
+            if bundle is None:
+                bundle = SessionBundle()
+                self._sessions[sid] = bundle
+                while len(self._sessions) > self._max_sessions:
+                    self._sessions.popitem(last=False)
+            else:
+                self._sessions.move_to_end(sid)
+                bundle.last_used = time.monotonic()
+            return sid, bundle
+
+
+# ---------------------------------------------------------------------------
+# Patience Diff API Helper
+# ---------------------------------------------------------------------------
+
+
+def compute_patdiff_payload(old_text: str, new_text: str, context: int = 3) -> dict[str, Any]:
+    old_lines = old_text.splitlines()
+    new_lines = new_text.splitlines()
+    diff_lines = patience_diff(old_lines, new_lines)
+    formatted = format_patdiff(
+        old_text, new_text, old_label="before", new_label="after", context=context
+    )
+    rows: list[dict[str, Any]] = []
+    i = 0
+    n = len(diff_lines)
+    deletes = 0
+    inserts = 0
+    equals = 0
+    while i < n:
+        cur = diff_lines[i]
+        if cur.op is DiffOp.EQUAL:
+            equals += 1
+            rows.append(
+                {
+                    "op": "equal",
+                    "old_no": cur.old_lineno,
+                    "new_no": cur.new_lineno,
+                    "spans": [{"op": "equal", "text": cur.text}],
+                }
+            )
+            i += 1
+            continue
+        dels = []
+        while i < n and diff_lines[i].op is DiffOp.DELETE:
+            dels.append(diff_lines[i])
+            deletes += 1
+            i += 1
+        ins = []
+        while i < n and diff_lines[i].op is DiffOp.INSERT:
+            ins.append(diff_lines[i])
+            inserts += 1
+            i += 1
+        if len(dels) == len(ins) and dels:
+            for dl, il in zip(dels, ins, strict=True):
+                o_sp, n_sp = refine_words(dl.text, il.text)
+                rows.append(
+                    {
+                        "op": "delete",
+                        "old_no": dl.old_lineno,
+                        "new_no": None,
+                        "spans": [{"op": s.op.value, "text": s.text} for s in o_sp],
+                    }
+                )
+                rows.append(
+                    {
+                        "op": "insert",
+                        "old_no": None,
+                        "new_no": il.new_lineno,
+                        "spans": [{"op": s.op.value, "text": s.text} for s in n_sp],
+                    }
+                )
+        else:
+            for dl in dels:
+                rows.append(
+                    {
+                        "op": "delete",
+                        "old_no": dl.old_lineno,
+                        "new_no": None,
+                        "spans": [{"op": "delete", "text": dl.text}],
+                    }
+                )
+            for il in ins:
+                rows.append(
+                    {
+                        "op": "insert",
+                        "old_no": None,
+                        "new_no": il.new_lineno,
+                        "spans": [{"op": "insert", "text": il.text}],
+                    }
+                )
+    return {
+        "rows": rows,
+        "unified": formatted,
+        "summary": {"equal": equals, "deleted": deletes, "inserted": inserts},
+    }
+
+
+# ---------------------------------------------------------------------------
+# HTTP Server & Handler
+# ---------------------------------------------------------------------------
+
+
+def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
+    """Create a request handler class bound to ``sessions``."""
+
+    class StabilizeHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format: str, *args: Any) -> None:
+            # Keep request logs concise and non-noisy
+            if os.environ.get("STABILIZE_QUIET_LOGS") == "1":
+                return
+            super().log_message(format, *args)
+
+        def _send_bytes(
+            self,
+            status: int,
+            body: bytes,
+            content_type: str,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_json(
+            self, status: int, data: Any, *, session_id: str | None = None
+        ) -> None:
+            raw = json.dumps(data).encode("utf-8")
+            headers = {"X-Session-Id": session_id} if session_id else None
+            self._send_bytes(status, raw, "application/json; charset=utf-8", headers)
+
+        def _read_json(self) -> dict[str, Any]:
+            length_hdr = self.headers.get("Content-Length", "0")
+            try:
+                length = int(length_hdr)
+            except ValueError as exc:
+                raise ValueError("Invalid Content-Length") from exc
+            if length < 0 or length > MAX_BODY_BYTES:
+                raise ValueError("Request body exceeds maximum size")
+            if length == 0:
+                return {}
+            raw = self.rfile.read(length)
+            parsed = json.loads(raw.decode("utf-8"))
+            if not isinstance(parsed, dict):
+                raise ValueError("JSON body must be an object")
+            return parsed
+
+        def _serve_static(self, rel_path: str) -> None:
+            clean = rel_path.lstrip("/") or "index.html"
+            target = (WEB_DIR / clean).resolve()
+            if not str(target).startswith(str(WEB_DIR.resolve())) or not target.is_file():
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+                return
+            mime, _ = mimetypes.guess_type(str(target))
+            ctype = mime or "application/octet-stream"
+            if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
+                ctype = f"{ctype}; charset=utf-8"
+            self._send_bytes(HTTPStatus.OK, target.read_bytes(), ctype)
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            qs = parse_qs(parsed.query)
+            req_sid = self.headers.get("X-Session-Id") or (qs.get("session", [None])[0])
+
+            if path == "/api/health":
+                self._send_json(HTTPStatus.OK, {"status": "ok", "service": "stabilize"})
+                return
+
+            if path == "/api/portfolio":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.portfolio.to_dict(), session_id=sid)
+                return
+
+            if path == "/api/portfolio/export/dot":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    dot = export_dot(bundle.portfolio.state).encode("utf-8")
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    dot,
+                    "text/vnd.graphviz; charset=utf-8",
+                    {
+                        "Content-Disposition": 'attachment; filename="stabilize-dag.dot"',
+                        "X-Session-Id": sid,
+                    },
+                )
+                return
+
+            if path == "/api/portfolio/export/perfetto":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    trace_bytes = json.dumps(
+                        bundle.portfolio.tracer.to_chrome_trace(), indent=2
+                    ).encode("utf-8")
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    trace_bytes,
+                    "application/json; charset=utf-8",
+                    {
+                        "Content-Disposition": 'attachment; filename="stabilize.trace.json"',
+                        "X-Session-Id": sid,
+                    },
+                )
+                return
+
+            if path == "/api/orderbook":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.orderbook.to_dict(), session_id=sid)
+                return
+
+            if path == "/api/wheel":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.wheel.to_dict(), session_id=sid)
+                return
+
+            if path in ("/", "/index.html", "/styles.css", "/app.js", "/favicon.svg"):
+                self._serve_static("index.html" if path == "/" else path)
+                return
+
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown route: {path}"})
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            path = parsed.path
+            req_sid = self.headers.get("X-Session-Id")
+            try:
+                body = self._read_json()
+            except Exception as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+
+            try:
+                if path == "/api/portfolio":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.portfolio.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/orderbook":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.orderbook.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/wheel":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.wheel.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/patdiff":
+                    old_text = str(body.get("old_text", ""))
+                    new_text = str(body.get("new_text", ""))
+                    ctx = max(0, min(10, int(body.get("context", 3))))
+                    self._send_json(
+                        HTTPStatus.OK, compute_patdiff_payload(old_text, new_text, ctx)
+                    )
+                    return
+
+                if path == "/api/bench":
+                    options = max(50, min(2000, int(body.get("options", 600))))
+                    ticks = max(20, min(500, int(body.get("ticks", 250))))
+                    map_size = max(100, min(10000, int(body.get("map_size", 4000))))
+                    map_ticks = max(20, min(1000, int(body.get("map_ticks", 500))))
+                    alarms = max(500, min(30000, int(body.get("alarms", 15000))))
+                    res = run_benchmarks(
+                        num_options=options,
+                        num_ticks=ticks,
+                        map_size=map_size,
+                        map_ticks=map_ticks,
+                        wheel_alarms=alarms,
+                    )
+                    self._send_json(HTTPStatus.OK, res)
+                    return
+
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown route: {path}"})
+            except Exception as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+
+    return StabilizeHandler
+
+
+def create_server(
+    host: str | None = None,
+    port: int | None = None,
+) -> ThreadingHTTPServer:
+    """Create a configured ``ThreadingHTTPServer`` without blocking."""
+    resolved_port = int(os.environ.get("PORT", "8080")) if port is None else port
+    if host is None:
+        resolved_host = "0.0.0.0" if os.environ.get("K_SERVICE") else "127.0.0.1"
+    else:
+        resolved_host = host
+    sessions = SessionManager()
+    handler = make_handler(sessions)
+    return ThreadingHTTPServer((resolved_host, resolved_port), handler)
+
+
+def run_server(host: str | None = None, port: int | None = None) -> None:
+    """Start the ``stabilize`` web workbench server until interrupted."""
+    server = create_server(host=host, port=port)
+    actual_port = server.server_address[1]
+    print(f"stabilize web workbench listening at http://localhost:{actual_port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+__all__ = [
+    "OrderBookWorkbench",
+    "PortfolioWorkbench",
+    "SessionManager",
+    "TimingWheelWorkbench",
+    "compute_patdiff_payload",
+    "create_server",
+    "run_server",
+]

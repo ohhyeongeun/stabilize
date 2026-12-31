@@ -16,4 +16,5 @@ venv/
 *.dot
 *.svg
 *.trace.json
+.firebaserc
 .DS_Store

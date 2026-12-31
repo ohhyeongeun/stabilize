@@ -219,9 +219,18 @@ Speedup on both the Portfolio DAG and `IncrMap` benchmarks grows linearly ($O(N 
 
 ---
 
-## CLI Usage
+## Interactive Web Workbench & CLI Usage
+
+Try the live interactive web workbench directly in your browser (running the live Python `stabilize` engine):
+
+- **Live Site:** https://stabilize-workbench-4t5wmjiylq-de.a.run.app
+
+Or launch the exact same zero-dependency web workbench locally:
 
 ```bash
+# Start the interactive web workbench (DAG & Portfolio Risk, L2 Order Book, Timing Wheel, Patience Diff, Benchmarks)
+stabilize serve --port 8080
+
 # Run the full benchmark suite (add --json for machine-readable output)
 stabilize bench
 

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>stabilize — Self-Adjusting Computation Workbench</title>
+  <meta name="description" content="Interactive glitch-free self-adjusting computation workbench: explore incremental DAG stabilization, O(|delta|) order books, hierarchical timing wheels, Patience Diff, and live benchmarks." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to workbench</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <svg class="brand-mark" role="img" aria-label="stabilize DAG mark" viewBox="0 0 32 32" width="30" height="30">
+          <title>stabilize</title>
+          <rect width="32" height="32" rx="7" fill="currentColor" opacity="0.09" />
+          <circle cx="9" cy="23" r="2.6" fill="var(--cobalt)" />
+          <circle cx="23" cy="23" r="2.6" fill="var(--emerald)" />
+          <circle cx="16" cy="14" r="2.8" fill="currentColor" />
+          <circle cx="16" cy="7" r="2.4" fill="var(--amber)" />
+          <path d="M10.5 21L14.5 16M21.5 21L17.5 16M16 11.2V9.4" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+        <div>
+          <h1 class="site-title">stabilize</h1>
+          <p class="site-subtitle">Glitch-Free Self-Adjusting Computation Workbench</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <a class="header-link" href="https://github.com/ohhyeongeun/stabilize" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="header-link" href="https://github.com/ohhyeongeun/stabilize/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Architecture</a>
+        <button type="button" id="theme-toggle" class="btn-ghost" aria-label="Toggle color theme" aria-pressed="false">
+          <span id="theme-label">Theme: Auto</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container" tabindex="-1">
+    <div id="live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+    <div class="tabs-shell">
+      <div class="tablist-scroller">
+        <div id="workbench-tablist" class="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="Interactive workbenches">
+          <button type="button" role="tab" id="tab-dag" class="tab-btn" aria-selected="true" focusgroupstart data-panel="panel-dag">DAG &amp; Portfolio Risk</button>
+          <button type="button" role="tab" id="tab-book" class="tab-btn" aria-selected="false" data-panel="panel-book">L2 Order Book (IncrMap)</button>
+          <button type="button" role="tab" id="tab-wheel" class="tab-btn" aria-selected="false" data-panel="panel-wheel">Timing Wheel &amp; Clock</button>
+          <button type="button" role="tab" id="tab-diff" class="tab-btn" aria-selected="false" data-panel="panel-diff">Patience Diff</button>
+          <button type="button" role="tab" id="tab-bench" class="tab-btn" aria-selected="false" data-panel="panel-bench">Live Benchmarks</button>
+        </div>
+      </div>
+
+      <div class="panels-stack">
+        <!-- TAB 1: DAG & PORTFOLIO RISK -->
+        <section id="panel-dag" role="tabpanel" aria-labelledby="tab-dag" tabindex="0">
+          <div class="panel-body">
+            <div class="section-head">
+              <div>
+                <h2>Topological DAG &amp; Option Portfolio Greeks</h2>
+                <p class="lead">Mutate market inputs, trigger cutoff pruning or dynamic <code>bind</code> regime switches, and inspect exact height-ordered stabilization cycles.</p>
+              </div>
+              <div class="action-row">
+                <a id="export-dot-link" class="btn-secondary" href="/api/portfolio/export/dot">Export DOT</a>
+                <a id="export-perfetto-link" class="btn-secondary" href="/api/portfolio/export/perfetto">Export Perfetto JSON</a>
+                <button type="button" id="dag-reset-btn" class="btn-ghost">Reset Session</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="dag-kpis" aria-label="Portfolio telemetry"></div>
+
+            <div class="workspace-grid">
+              <div class="surface">
+                <h3>Market Inputs &amp; Scenarios</h3>
+
+                <div class="scenario-bar" role="group" aria-label="Quick stabilization scenarios">
+                  <button type="button" class="btn-scenario" data-dag-action="noise">Sub-Cutoff Noise (+0.02)</button>
+                  <button type="button" class="btn-scenario" data-dag-action="rally">AAPL Rally (+6.50)</button>
+                  <button type="button" class="btn-scenario" data-dag-action="vix_spike">Toggle VIX Stress (bind)</button>
+                  <button type="button" class="btn-scenario" data-dag-action="phantom_safe_div">Safe-Div Phantom Test</button>
+                </div>
+
+                <form id="dag-form" class="controls-form">
+                  <div class="field">
+                    <div class="field-top">
+                      <label for="inp-aapl">AAPL Spot ($)</label>
+                      <output id="out-aapl" for="inp-aapl" class="mono">190.00</output>
+                    </div>
+                    <input id="inp-aapl" name="aapl" type="range" min="150" max="240" step="0.01" value="190" />
+                  </div>
+
+                  <div class="field">
+                    <div class="field-top">
+                      <label for="inp-nvda">NVDA Spot ($)</label>
+                      <output id="out-nvda" for="inp-nvda" class="mono">135.00</output>
+                    </div>
+                    <input id="inp-nvda" name="nvda" type="range" min="90" max="180" step="0.01" value="135" />
+                  </div>
+
+                  <div class="field">
+                    <div class="field-top">
+                      <label for="inp-vix">VIX Volatility Index (bind threshold ≥ 25)</label>
+                      <output id="out-vix" for="inp-vix" class="mono">16.00</output>
+                    </div>
+                    <input id="inp-vix" name="vix" type="range" min="10" max="45" step="0.5" value="16" />
+                  </div>
+
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="inp-cutoff">Cutoff Tolerance ($)</label>
+                      <input id="inp-cutoff" name="cutoff_tol" type="number" min="0" max="10" step="0.01" value="0.05" />
+                    </div>
+                    <div class="field">
+                      <label for="inp-clock-step">Advance Clock (days)</label>
+                      <input id="inp-clock-step" name="advance_days" type="number" min="0" max="30" step="0.5" value="0" />
+                    </div>
+                  </div>
+
+                  <div class="form-footer">
+                    <button type="submit" class="btn-primary">Stabilize Graph</button>
+                    <span id="dag-invariant-status" class="status-pill status-ok">check_invariants(): PASS</span>
+                  </div>
+                </form>
+
+                <p id="dag-note" class="status-note">Loading live incremental session…</p>
+
+                <div class="sub-block">
+                  <h3>Option Positions</h3>
+                  <div tabindex="0" role="region" aria-labelledby="positions-caption" class="table-wrapper">
+                    <table id="positions-table" class="data-table">
+                      <caption id="positions-caption" class="visually-hidden">Live Black-Scholes option position Greeks</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Instrument</th>
+                          <th scope="col">Price</th>
+                          <th scope="col">Delta</th>
+                          <th scope="col">Gamma</th>
+                          <th scope="col">Position PV</th>
+                        </tr>
+                      </thead>
+                      <tbody id="positions-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div class="surface dag-surface">
+                <div class="dag-header">
+                  <div>
+                    <h3>Live Topological DAG (Layered by Height)</h3>
+                    <p id="cycle-summary" class="muted mono"></p>
+                  </div>
+                  <div class="legend" aria-label="Node state legend">
+                    <span><i class="swatch swatch-changed"></i>Changed</span>
+                    <span><i class="swatch swatch-cutoff"></i>Cutoff</span>
+                    <span><i class="swatch swatch-idle"></i>Idle</span>
+                    <span><i class="swatch swatch-obs"></i>Observed</span>
+                  </div>
+                </div>
+
+                <div class="scrubber-row">
+                  <label for="cycle-slider">Inspect Cycle</label>
+                  <input id="cycle-slider" type="range" min="0" max="0" value="0" />
+                  <span id="cycle-idx-label" class="mono muted">#1</span>
+                </div>
+
+                <div class="dag-viewport">
+                  <svg id="dag-svg" role="img" aria-label="Incremental computation dependency DAG layered by topological height"></svg>
+                </div>
+
+                <div id="node-inspector" class="node-inspector">
+                  Click any node in the DAG to inspect its height, cutoff policy, stabilization stamps, and current value.
+                </div>
+
+                <div class="split-lower">
+                  <div>
+                    <h3>Cycle Recomputation Events</h3>
+                    <div tabindex="0" role="region" aria-labelledby="events-caption" class="table-wrapper compact-table">
+                      <table class="data-table">
+                        <caption id="events-caption" class="visually-hidden">Nodes evaluated during the selected stabilization cycle</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Height</th>
+                            <th scope="col">Node</th>
+                            <th scope="col">Outcome</th>
+                            <th scope="col">Duration</th>
+                          </tr>
+                        </thead>
+                        <tbody id="cycle-events-body"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div>
+                    <h3>State Delta (Patience Diff)</h3>
+                    <pre id="dag-patdiff" class="code-box mono">No state change yet.</pre>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: L2 ORDER BOOK (INCRMAP) -->
+        <section id="panel-book" role="tabpanel" aria-labelledby="tab-book" hidden="until-found">
+          <div class="panel-body">
+            <div class="section-head">
+              <div>
+                <h2>Incremental Level-2 Order Book (<code>IncrMap</code>)</h2>
+                <p class="lead">Backed by <code>MapVar</code>, <code>subrange</code>, <code>map_values</code>, and <code>unordered_fold</code>. Updates propagate in O(|&Delta;|) without scanning unchanged price levels.</p>
+              </div>
+              <div class="action-row">
+                <button type="button" class="btn-scenario" data-book-action="off_touch">Off-Touch Bid ($99.55)</button>
+                <button type="button" class="btn-scenario" data-book-action="sweep_ask">Sweep Best Ask</button>
+                <button type="button" class="btn-scenario" data-book-action="burst">Coalesce 50 Quotes</button>
+                <button type="button" class="btn-ghost" data-book-action="reset">Reset Book</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="book-kpis"></div>
+            <p id="book-note" class="status-note"></p>
+
+            <div class="workspace-grid">
+              <div class="surface">
+                <h3>Submit Quote Mutation</h3>
+                <form id="book-form" class="controls-form">
+                  <div class="field">
+                    <label for="book-side">Side</label>
+                    <select id="book-side" name="side">
+                      <option value="bid">Bid (Near Band: $99.80–$100.05)</option>
+                      <option value="ask">Ask (Near Band: $100.00–$100.25)</option>
+                    </select>
+                  </div>
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="book-price">Price ($)</label>
+                      <input id="book-price" name="price" type="number" step="0.05" value="100.00" required />
+                    </div>
+                    <div class="field">
+                      <label for="book-qty">Quantity (0 removes)</label>
+                      <input id="book-qty" name="qty" type="number" min="0" step="10" value="350" required />
+                    </div>
+                  </div>
+                  <button type="submit" class="btn-primary">Apply &amp; Stabilize</button>
+                </form>
+              </div>
+
+              <div class="surface">
+                <h3>Bid / Ask Depth Ladder</h3>
+                <div class="book-ladder">
+                  <div>
+                    <h4 class="ladder-title bid-title">Bids</h4>
+                    <div tabindex="0" role="region" aria-label="Bid price levels" class="table-wrapper">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Price</th>
+                            <th scope="col">Qty</th>
+                            <th scope="col">Band</th>
+                          </tr>
+                        </thead>
+                        <tbody id="bids-body"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div>
+                    <h4 class="ladder-title ask-title">Asks</h4>
+                    <div tabindex="0" role="region" aria-label="Ask price levels" class="table-wrapper">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Price</th>
+                            <th scope="col">Qty</th>
+                            <th scope="col">Band</th>
+                          </tr>
+                        </thead>
+                        <tbody id="asks-body"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: HIERARCHICAL TIMING WHEEL -->
+        <section id="panel-wheel" role="tabpanel" aria-labelledby="tab-wheel" hidden="until-found">
+          <div class="panel-body">
+            <div class="section-head">
+              <div>
+                <h2>Hierarchical Timing Wheel &amp; Virtual Clock</h2>
+                <p class="lead">Multi-level bit-indexed wheel (<code>level_bits=(6, 4, 4)</code>) providing O(1) amortized alarm scheduling, cancellation, and cascading across time spans.</p>
+              </div>
+              <div class="action-row">
+                <button type="button" class="btn-scenario" data-wheel-step="10">Advance +10 ticks</button>
+                <button type="button" class="btn-scenario" data-wheel-step="50">Advance +50 ticks</button>
+                <button type="button" class="btn-scenario" data-wheel-step="200">Advance +200 ticks</button>
+                <button type="button" class="btn-ghost" id="wheel-reset-btn">Reset Wheel</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="wheel-kpis"></div>
+            <p id="wheel-note" class="status-note"></p>
+
+            <div class="workspace-grid">
+              <div class="surface">
+                <h3>Schedule Alarm</h3>
+                <form id="wheel-form" class="controls-form">
+                  <div class="field">
+                    <label for="wheel-label">Alarm Label</label>
+                    <input id="wheel-label" name="label" type="text" value="margin-check" maxlength="40" required />
+                  </div>
+                  <div class="field">
+                    <label for="wheel-delay">Delay (ticks from now)</label>
+                    <input id="wheel-delay" name="delay" type="number" min="0" max="5000" value="35" required />
+                  </div>
+                  <button type="submit" class="btn-primary">Add Alarm</button>
+                </form>
+
+                <div class="sub-block">
+                  <h3>Wheel Level Occupancy</h3>
+                  <div id="wheel-levels" class="wheel-levels"></div>
+                </div>
+              </div>
+
+              <div class="surface">
+                <h3>Scheduled Alarms</h3>
+                <div tabindex="0" role="region" aria-label="Scheduled timing wheel alarms" class="table-wrapper compact-table">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">ID</th>
+                        <th scope="col">Label</th>
+                        <th scope="col">Tick</th>
+                        <th scope="col">Level / Slot</th>
+                        <th scope="col">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="wheel-scheduled-body"></tbody>
+                  </table>
+                </div>
+
+                <div class="sub-block">
+                  <h3>Fired Alarm Log (Chronological)</h3>
+                  <div id="wheel-fired-log" class="fired-log mono"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: PATIENCE DIFF -->
+        <section id="panel-diff" role="tabpanel" aria-labelledby="tab-diff" hidden="until-found">
+          <div class="panel-body">
+            <div class="section-head">
+              <div>
+                <h2>Patience Diff (<code>patdiff</code>) Comparator</h2>
+                <p class="lead">Unique-line Patience Sorting LIS anchoring with recursive sub-block alignment and word-level inline refinement.</p>
+              </div>
+              <div class="action-row">
+                <button type="button" class="btn-secondary" id="diff-preset-code">Code Refactor Preset</button>
+                <button type="button" class="btn-secondary" id="diff-preset-risk">Risk Snapshot Preset</button>
+                <button type="button" class="btn-primary" id="diff-run-btn">Compute Patience Diff</button>
+              </div>
+            </div>
+
+            <div class="diff-inputs">
+              <div class="field">
+                <label for="diff-old">Before (Old Text)</label>
+                <textarea id="diff-old" rows="10" class="mono" spellcheck="false"></textarea>
+              </div>
+              <div class="field">
+                <label for="diff-new">After (New Text)</label>
+                <textarea id="diff-new" rows="10" class="mono" spellcheck="false"></textarea>
+              </div>
+            </div>
+
+            <div class="surface">
+              <div class="dag-header">
+                <h3>Refined Patience Diff Output</h3>
+                <span id="diff-summary" class="mono muted"></span>
+              </div>
+              <div id="diff-output" class="diff-viewer mono"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: LIVE BENCHMARKS -->
+        <section id="panel-bench" role="tabpanel" aria-labelledby="tab-bench" hidden="until-found">
+          <div class="panel-body">
+            <div class="section-head">
+              <div>
+                <h2>Live Incremental vs. Naive Benchmarks</h2>
+                <p class="lead">Execute the real Python stabilization engine head-to-head against full recomputation across Black-Scholes option DAGs, L2 order books, and timing wheel cascades.</p>
+              </div>
+            </div>
+
+            <div class="surface">
+              <form id="bench-form" class="bench-controls">
+                <div class="field">
+                  <label for="b-options">Options</label>
+                  <input id="b-options" name="options" type="number" min="100" max="2000" step="100" value="600" />
+                </div>
+                <div class="field">
+                  <label for="b-ticks">Market Ticks</label>
+                  <input id="b-ticks" name="ticks" type="number" min="50" max="500" step="50" value="250" />
+                </div>
+                <div class="field">
+                  <label for="b-map-size">Orderbook Levels</label>
+                  <input id="b-map-size" name="map_size" type="number" min="500" max="10000" step="500" value="4000" />
+                </div>
+                <div class="field">
+                  <label for="b-alarms">Wheel Alarms</label>
+                  <input id="b-alarms" name="alarms" type="number" min="1000" max="30000" step="1000" value="15000" />
+                </div>
+                <button type="submit" id="bench-run-btn" class="btn-primary">Run Live Benchmark</button>
+              </form>
+              <div id="bench-status" class="status-note">Click "Run Live Benchmark" to measure live execution speedups.</div>
+            </div>
+
+            <div id="bench-results" class="bench-results"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street's open-source ecosystem.</span>
+      <a href="https://github.com/ohhyeongeun/stabilize" target="_blank" rel="noopener noreferrer">github.com/ohhyeongeun/stabilize</a>
+    </div>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

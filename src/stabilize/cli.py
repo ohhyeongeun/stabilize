@@ -553,6 +553,13 @@ def _cmd_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from stabilize.webapp import run_server
+
+    run_server(host=args.host or None, port=args.port)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="stabilize",
@@ -584,6 +591,11 @@ def main(argv: list[str] | None = None) -> int:
     p_diff.add_argument("-C", "--context", type=int, default=3)
     p_diff.add_argument("--color", action="store_true")
     p_diff.set_defaults(func=_cmd_diff)
+
+    p_serve = sub.add_parser("serve", help="Launch the interactive stabilize web workbench")
+    p_serve.add_argument("--host", type=str, default="", help="Bind host (defaults to 127.0.0.1)")
+    p_serve.add_argument("--port", type=int, default=8080, help="Port to listen on (default 8080)")
+    p_serve.set_defaults(func=_cmd_serve)
 
     ns = parser.parse_args(argv)
     return int(ns.func(ns))
