@@ -1,10 +1,52 @@
-/* stabilize interactive workbench frontend (zero external dependencies) */
+/* stabilize interactive workbench frontend (zero external dependencies, EN/KO/ZH) */
 "use strict";
 
 const SESSION_KEY = "stabilize_session_id";
+const LANG_KEY = "stabilize_lang";
 let sessionId = sessionStorage.getItem(SESSION_KEY) || "";
+let currentLang = "en";
+let currentThemeMode = localStorage.getItem("stabilize_theme") || "auto";
+
 let portfolioState = null;
+let orderbookState = null;
+let wheelState = null;
+let diffState = null;
+let benchState = null;
 let selectedCycleIdx = 0;
+let selectedNodeId = null;
+
+function t(key, params = {}) {
+  const dicts = window.STABILIZE_I18N || {};
+  const dict = dicts[currentLang] || dicts.en || {};
+  const fallback = (dicts.en && dicts.en[key]) || key;
+  let template = Object.hasOwn(dict, key) ? dict[key] : fallback;
+  for (const [k, v] of Object.entries(params)) {
+    template = template.replaceAll(`{${k}}`, String(v));
+  }
+  return template;
+}
+
+function formatServerNote(data) {
+  if (!data) return "";
+  if (data.note_key) {
+    const params = { ...(data.note_params || {}) };
+    if (params.side) params.side = t(`side.${params.side}`);
+    if (params.regime) params.regime = t(`regime.${params.regime}`);
+    return t(data.note_key, params);
+  }
+  return data.note || "";
+}
+
+function detectInitialLang() {
+  const urlLang = new URLSearchParams(window.location.search).get("lang");
+  if (urlLang && Object.hasOwn(window.STABILIZE_I18N || {}, urlLang)) return urlLang;
+  const saved = localStorage.getItem(LANG_KEY);
+  if (saved && Object.hasOwn(window.STABILIZE_I18N || {}, saved)) return saved;
+  const nav = (navigator.language || "en").toLowerCase();
+  if (nav.startsWith("ko")) return "ko";
+  if (nav.startsWith("zh")) return "zh";
+  return "en";
+}
 
 function announce(msg) {
   const el = document.getElementById("live-announcer");
@@ -52,30 +94,88 @@ function updateExportLinks() {
   if (perfLink) perfLink.href = `/api/portfolio/export/perfetto${q}`;
 }
 
+/* ---------------- Language Switcher ---------------- */
+
+function updateDocumentTitle() {
+  const activeTab = document.querySelector('#workbench-tablist [aria-selected="true"]');
+  if (activeTab) {
+    document.title = `${activeTab.textContent.trim()} | stabilize`;
+  } else {
+    document.title = t("meta.title");
+  }
+}
+
+function applyLanguage(lang) {
+  if (!Object.hasOwn(window.STABILIZE_I18N || {}, lang)) lang = "en";
+  currentLang = lang;
+  localStorage.setItem(LANG_KEY, lang);
+  const dict = window.STABILIZE_I18N[lang];
+  document.documentElement.lang = dict.htmlLang || lang;
+
+  const sel = document.getElementById("lang-select");
+  if (sel && sel.value !== lang) sel.value = lang;
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    if (key) el.textContent = t(key);
+  });
+  document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-html");
+    if (key) el.innerHTML = t(key);
+  });
+  document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+    const key = el.getAttribute("data-i18n-aria");
+    if (key) el.setAttribute("aria-label", t(key));
+  });
+
+  updateThemeButtonLabel();
+  updateDocumentTitle();
+
+  // Live re-render of all loaded dynamic views without losing session state
+  if (portfolioState) renderPortfolio(portfolioState, { keepCycle: true });
+  if (orderbookState) renderOrderBook(orderbookState);
+  if (wheelState) renderWheel(wheelState);
+  if (diffState) renderDiffResult(diffState);
+  if (benchState) renderBenchResult(benchState);
+}
+
+function initLanguageSwitcher() {
+  const sel = document.getElementById("lang-select");
+  applyLanguage(detectInitialLang());
+  sel.addEventListener("change", () => {
+    applyLanguage(sel.value);
+  });
+}
+
 /* ---------------- Theme Toggle (Auto / Light / Dark) ---------------- */
+
+function updateThemeButtonLabel() {
+  const lbl = document.getElementById("theme-label");
+  const btn = document.getElementById("theme-toggle");
+  if (lbl) lbl.textContent = t(`theme.${currentThemeMode}`);
+  if (btn) btn.setAttribute("aria-pressed", String(currentThemeMode === "dark"));
+}
 
 function initThemeToggle() {
   const modes = ["auto", "light", "dark"];
-  let mode = localStorage.getItem("stabilize_theme") || "auto";
   const btn = document.getElementById("theme-toggle");
-  const lbl = document.getElementById("theme-label");
 
   function applyTheme(m) {
+    currentThemeMode = m;
     if (m === "auto") {
       document.documentElement.removeAttribute("data-theme");
     } else {
       document.documentElement.setAttribute("data-theme", m);
     }
-    lbl.textContent = `Theme: ${m[0].toUpperCase()}${m.slice(1)}`;
-    btn.setAttribute("aria-pressed", String(m === "dark"));
+    updateThemeButtonLabel();
   }
 
-  applyTheme(mode);
+  applyTheme(currentThemeMode);
   btn.addEventListener("click", () => {
-    mode = modes[(modes.indexOf(mode) + 1) % modes.length];
-    localStorage.setItem("stabilize_theme", mode);
-    applyTheme(mode);
-    if (portfolioState) renderPortfolio(portfolioState);
+    const next = modes[(modes.indexOf(currentThemeMode) + 1) % modes.length];
+    localStorage.setItem("stabilize_theme", next);
+    applyTheme(next);
+    if (portfolioState) renderPortfolio(portfolioState, { keepCycle: true });
   });
 }
 
@@ -84,7 +184,7 @@ function initThemeToggle() {
 function initTabs() {
   const tablist = document.getElementById("workbench-tablist");
   const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
-  const panels = tabs.map((t) => document.getElementById(t.dataset.panel));
+  const panels = tabs.map((tab) => document.getElementById(tab.dataset.panel));
 
   function selectTab(targetTab, { moveFocus = false } = {}) {
     tabs.forEach((tab, idx) => {
@@ -103,7 +203,7 @@ function initTabs() {
     });
     targetTab.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (moveFocus) targetTab.focus();
-    document.title = `${targetTab.textContent.trim()} | stabilize`;
+    updateDocumentTitle();
   }
 
   tabs.forEach((tab, idx) => {
@@ -122,7 +222,6 @@ function initTabs() {
     });
   });
 
-  // Sync tab state when browser find-in-page reveals a hidden=until-found panel
   panels.forEach((panel, idx) => {
     panel.addEventListener("beforematch", () => selectTab(tabs[idx]));
   });
@@ -142,6 +241,32 @@ function syncPortfolioInputs(inputs) {
   }
   document.getElementById("inp-cutoff").value = String(inputs.cutoff_tol);
   document.getElementById("inp-clock-step").value = "0";
+}
+
+function renderNodeInspector(state) {
+  const el = document.getElementById("node-inspector");
+  if (!el) return;
+  if (selectedNodeId === null) {
+    el.textContent = t("dag.inspectorHint");
+    return;
+  }
+  const node = state.nodes.find((item) => item.id === selectedNodeId);
+  if (!node) {
+    selectedNodeId = null;
+    el.textContent = t("dag.inspectorHint");
+    return;
+  }
+  el.innerHTML = t("dag.nodeInspector", {
+    id: node.id,
+    label: escapeHtml(node.label),
+    kind: escapeHtml(node.kind),
+    height: node.height,
+    cutoff: escapeHtml(node.cutoff),
+    observed: node.observed,
+    recomputed: node.recomputed_at,
+    changed: node.changed_at,
+    value: escapeHtml(node.value),
+  });
 }
 
 function renderDAG(state, cycle) {
@@ -191,7 +316,7 @@ function renderDAG(state, cycle) {
   const amber = cs.getPropertyValue("--amber").trim() || "#b45309";
 
   const parts = [
-    `<title>Incremental computation DAG with ${state.nodes.length} necessary nodes across ${heights.length} height levels</title>`,
+    `<title>${escapeHtml(t("dag.svgTitle", { nodes: state.nodes.length, heights: heights.length }))}</title>`,
     `<defs><marker id="dag-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="${muted}" opacity="0.7"/></marker></defs>`,
   ];
 
@@ -235,13 +360,8 @@ function renderDAG(state, cycle) {
   svg.innerHTML = parts.join("");
   svg.querySelectorAll(".dag-node-group").forEach((g) => {
     g.addEventListener("click", () => {
-      const nid = Number(g.getAttribute("data-node-id"));
-      const node = state.nodes.find((item) => item.id === nid);
-      if (!node) return;
-      document.getElementById("node-inspector").innerHTML =
-        `<strong>#${node.id} ${escapeHtml(node.label)}</strong> · kind=${escapeHtml(node.kind)} · height=${node.height} · ` +
-        `cutoff=${escapeHtml(node.cutoff)} · observed=${node.observed} · recomputed_at=#${node.recomputed_at} · ` +
-        `changed_at=#${node.changed_at}<br>value: ${escapeHtml(node.value)}`;
+      selectedNodeId = Number(g.getAttribute("data-node-id"));
+      renderNodeInspector(state);
     });
   });
 }
@@ -256,39 +376,48 @@ function renderCycleSelection(state, idx) {
   const cycle = cycles[idx] || null;
   document.getElementById("cycle-idx-label").textContent = cycle ? `#${cycle.num}` : "—";
   document.getElementById("cycle-summary").textContent = cycle
-    ? `Cycle #${cycle.num} · ${cycle.recomputed}/${state.nodes.length} nodes recomputed (${cycle.cutoff} cutoff) · ${cycle.dur_us} µs`
-    : `${state.nodes.length} necessary nodes`;
+    ? t("dag.cycleSummary", {
+        num: cycle.num,
+        recomputed: cycle.recomputed,
+        total: state.nodes.length,
+        cutoff: cycle.cutoff,
+        dur: cycle.dur_us,
+      })
+    : t("dag.nodesOnly", { total: state.nodes.length });
 
   renderDAG(state, cycle);
 
   const tbody = document.getElementById("cycle-events-body");
   if (!cycle || !cycle.events.length) {
-    tbody.innerHTML = `<tr><td colspan="4" class="muted">No node recomputations in this cycle.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" class="muted">${escapeHtml(t("dag.noEvents"))}</td></tr>`;
     return;
   }
   tbody.innerHTML = cycle.events
     .map(
       (ev) =>
         `<tr><td class="mono">h=${ev.height}</td><td class="mono">${escapeHtml(ev.label)}</td>` +
-        `<td><span class="badge ${ev.outcome === "cutoff" ? "badge-cutoff" : "badge-changed"}">${escapeHtml(ev.outcome)}</span></td>` +
+        `<td><span class="badge ${ev.outcome === "cutoff" ? "badge-cutoff" : "badge-changed"}">${escapeHtml(t(`outcome.${ev.outcome}`))}</span></td>` +
         `<td class="mono">${ev.dur_us} µs</td></tr>`
     )
     .join("");
 }
 
-function renderPortfolio(state) {
+function renderPortfolio(state, { keepCycle = false } = {}) {
   portfolioState = state;
   syncPortfolioInputs(state.inputs);
 
   const m = state.metrics;
   const st = state.stats;
+  const regimeLabel = t(`regime.${m.regime}`);
+  const alertLabel = t(`alert.${m.risk_alert}`);
+
   const kpis = [
-    ["Net Portfolio PV", `$${m.net_pv.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, "accent-cobalt"],
-    ["Net Delta", `${m.net_delta >= 0 ? "+" : ""}${m.net_delta.toFixed(3)}`, ""],
-    ["Vol Regime (bind)", `${m.regime} (${m.eff_vol_pct.toFixed(1)}%)`, m.regime === "STRESS" ? "accent-amber" : "accent-emerald"],
-    ["Risk Alert (if_)", m.risk_alert, m.risk_alert === "HEDGE_REQUIRED" ? "accent-crimson" : "accent-emerald"],
-    ["Stabilizations", `${st.stabilizations} cycles`, ""],
-    ["Cutoffs / Invalidated", `${st.total_cutoff} / ${st.total_invalidated}`, "accent-emerald"],
+    [t("dag.kpiPv"), `$${m.net_pv.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, "accent-cobalt"],
+    [t("dag.kpiDelta"), `${m.net_delta >= 0 ? "+" : ""}${m.net_delta.toFixed(3)}`, ""],
+    [t("dag.kpiRegime"), `${regimeLabel} (${m.eff_vol_pct.toFixed(1)}%)`, m.regime === "STRESS" ? "accent-amber" : "accent-emerald"],
+    [t("dag.kpiAlert"), alertLabel, m.risk_alert === "HEDGE_REQUIRED" ? "accent-crimson" : "accent-emerald"],
+    [t("dag.kpiStabs"), t("dag.cyclesUnit", { n: st.stabilizations }), ""],
+    [t("dag.kpiCutoffs"), `${st.total_cutoff} / ${st.total_invalidated}`, "accent-emerald"],
   ];
 
   document.getElementById("dag-kpis").innerHTML = kpis
@@ -299,7 +428,11 @@ function renderPortfolio(state) {
     .join("");
 
   document.getElementById("dag-note").textContent =
-    `${state.note} (Clock: ${state.inputs.clock_days.toFixed(2)}d · safe_div=${m.safe_ratio.toFixed(4)})`;
+    formatServerNote(state) +
+    t("dag.noteSuffix", {
+      clock: state.inputs.clock_days.toFixed(2),
+      safe: m.safe_ratio.toFixed(4),
+    });
 
   document.getElementById("positions-body").innerHTML = [
     ["AAPL 195C (+100)", m.aapl_call],
@@ -313,10 +446,12 @@ function renderPortfolio(state) {
     )
     .join("");
 
-  document.getElementById("dag-patdiff").textContent = state.patdiff || "No diff from previous cycle (all changes pruned by Cutoff).";
+  document.getElementById("dag-patdiff").textContent = state.patdiff || t("dag.noDiff");
+  renderNodeInspector(state);
 
   const lastIdx = Math.max(0, (state.cycles || []).length - 1);
-  renderCycleSelection(state, lastIdx);
+  const targetIdx = keepCycle ? Math.min(selectedCycleIdx, lastIdx) : lastIdx;
+  renderCycleSelection(state, targetIdx);
 }
 
 function initPortfolioTab() {
@@ -344,7 +479,7 @@ function initPortfolioTab() {
     };
     const data = await apiFetch("/api/portfolio", { method: "POST", body: JSON.stringify(payload) });
     renderPortfolio(data);
-    announce(`Stabilized cycle ${data.stats.stabilizations}.`);
+    announce(t("dag.announceStabilized", { n: data.stats.stabilizations }));
   });
 
   document.querySelectorAll("[data-dag-action]").forEach((btn) => {
@@ -355,17 +490,18 @@ function initPortfolioTab() {
         body: JSON.stringify({ action }),
       });
       renderPortfolio(data);
-      announce(data.note);
+      announce(formatServerNote(data));
     });
   });
 
   document.getElementById("dag-reset-btn").addEventListener("click", async () => {
+    selectedNodeId = null;
     const data = await apiFetch("/api/portfolio", {
       method: "POST",
       body: JSON.stringify({ action: "reset" }),
     });
     renderPortfolio(data);
-    announce("Portfolio session reset.");
+    announce(t("dag.announceReset"));
   });
 
   document.getElementById("cycle-slider").addEventListener("input", (ev) => {
@@ -378,13 +514,14 @@ function initPortfolioTab() {
 /* ---------------- Tab 2: L2 Order Book (IncrMap) ---------------- */
 
 function renderOrderBook(data) {
+  orderbookState = data;
   const kpis = [
-    ["Best Bid / Ask", `$${data.best_bid.toFixed(2)} / $${data.best_ask.toFixed(2)}`, "accent-cobalt"],
-    ["Spread", `$${data.spread.toFixed(2)}`, ""],
-    ["Near-Touch Bid $", `$${data.near_bid_notional.toLocaleString()}`, "accent-emerald"],
-    ["Near-Touch Ask $", `$${data.near_ask_notional.toLocaleString()}`, "accent-crimson"],
-    ["Imbalance", `${data.imbalance >= 0 ? "+" : ""}${data.imbalance.toFixed(4)}`, data.imbalance >= 0 ? "accent-emerald" : "accent-crimson"],
-    ["Last Tick map_values", `${data.last_tick_map_evals} / ${data.total_levels} lvls`, "accent-amber"],
+    [t("book.kpiBbo"), `$${data.best_bid.toFixed(2)} / $${data.best_ask.toFixed(2)}`, "accent-cobalt"],
+    [t("book.kpiSpread"), `$${data.spread.toFixed(2)}`, ""],
+    [t("book.kpiBidNotional"), `$${data.near_bid_notional.toLocaleString()}`, "accent-emerald"],
+    [t("book.kpiAskNotional"), `$${data.near_ask_notional.toLocaleString()}`, "accent-crimson"],
+    [t("book.kpiImbalance"), `${data.imbalance >= 0 ? "+" : ""}${data.imbalance.toFixed(4)}`, data.imbalance >= 0 ? "accent-emerald" : "accent-crimson"],
+    [t("book.kpiEvals"), t("book.evalsVal", { last: data.last_tick_map_evals, total: data.total_levels }), "accent-amber"],
   ];
   document.getElementById("book-kpis").innerHTML = kpis
     .map(
@@ -394,14 +531,15 @@ function renderOrderBook(data) {
     .join("");
 
   document.getElementById("book-note").textContent =
-    `${data.note} (Total cycles: ${data.stabilizations}, cumulative map_values calls: ${data.total_map_evals})`;
+    formatServerNote(data) +
+    t("book.noteSuffix", { cycles: data.stabilizations, total: data.total_map_evals });
 
   const renderRows = (rows) =>
     rows
       .map(
         (r) =>
           `<tr><td class="mono">$${r.price.toFixed(2)}</td><td class="mono">${r.qty.toFixed(0)}</td>` +
-          `<td>${r.in_band ? '<span class="badge badge-band">subrange</span>' : '<span class="muted">outer</span>'}</td></tr>`
+          `<td>${r.in_band ? `<span class="badge badge-band">${escapeHtml(t("book.bandIn"))}</span>` : `<span class="muted">${escapeHtml(t("book.bandOut"))}</span>`}</td></tr>`
       )
       .join("");
 
@@ -420,7 +558,7 @@ function initOrderBookTab() {
     };
     const data = await apiFetch("/api/orderbook", { method: "POST", body: JSON.stringify(payload) });
     renderOrderBook(data);
-    announce(data.note);
+    announce(formatServerNote(data));
   });
 
   document.querySelectorAll("[data-book-action]").forEach((btn) => {
@@ -431,7 +569,7 @@ function initOrderBookTab() {
         body: JSON.stringify({ action }),
       });
       renderOrderBook(data);
-      announce(data.note);
+      announce(formatServerNote(data));
     });
   });
 }
@@ -439,11 +577,12 @@ function initOrderBookTab() {
 /* ---------------- Tab 3: Hierarchical Timing Wheel ---------------- */
 
 function renderWheel(data) {
+  wheelState = data;
   const kpis = [
-    ["Current Tick", String(data.now_tick), "accent-cobalt"],
-    ["Scheduled Alarms", String(data.scheduled_count), ""],
-    ["Next Alarm Tick", data.next_alarm_tick === null ? "None" : String(data.next_alarm_tick), "accent-amber"],
-    ["Overflow Queue", String(data.overflow_alarms), ""],
+    [t("wheel.kpiNow"), String(data.now_tick), "accent-cobalt"],
+    [t("wheel.kpiCount"), String(data.scheduled_count), ""],
+    [t("wheel.kpiNext"), data.next_alarm_tick === null ? t("wheel.none") : String(data.next_alarm_tick), "accent-amber"],
+    [t("wheel.kpiOverflow"), String(data.overflow_alarms), ""],
   ];
   document.getElementById("wheel-kpis").innerHTML = kpis
     .map(
@@ -452,15 +591,15 @@ function renderWheel(data) {
     )
     .join("");
 
-  document.getElementById("wheel-note").textContent = data.note;
+  document.getElementById("wheel-note").textContent = formatServerNote(data);
 
   document.getElementById("wheel-levels").innerHTML = data.levels
     .map((lvl) => {
       const pct = Math.min(100, Math.round((lvl.occupied_slots / Math.max(1, lvl.num_slots)) * 100));
       return (
         `<div class="wheel-level-row"><div class="wheel-level-head">` +
-        `<strong>Level ${lvl.level} (${lvl.num_slots} slots · span ${lvl.span_ticks}t)</strong>` +
-        `<span class="mono">${lvl.live_alarms} alarm(s)</span></div>` +
+        `<strong>${escapeHtml(t("wheel.levelLabel", { lvl: lvl.level, slots: lvl.num_slots, span: lvl.span_ticks }))}</strong>` +
+        `<span class="mono">${escapeHtml(t("wheel.alarmsUnit", { n: lvl.live_alarms }))}</span></div>` +
         `<div class="progress-track"><div class="progress-fill" style="width:${Math.max(lvl.live_alarms ? 6 : 0, pct)}%"></div></div></div>`
       );
     })
@@ -468,7 +607,7 @@ function renderWheel(data) {
 
   const tbody = document.getElementById("wheel-scheduled-body");
   if (!data.scheduled.length) {
-    tbody.innerHTML = `<tr><td colspan="5" class="muted">No scheduled alarms remaining.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">${escapeHtml(t("wheel.noScheduled"))}</td></tr>`;
   } else {
     tbody.innerHTML = data.scheduled
       .map(
@@ -476,7 +615,7 @@ function renderWheel(data) {
           `<tr><td class="mono">#${al.id}</td><td>${escapeHtml(al.label)}</td>` +
           `<td class="mono">${al.at_tick} (+${al.delta})</td>` +
           `<td class="mono">L${al.level}[${al.slot}]</td>` +
-          `<td><button type="button" class="btn-danger-sm" data-cancel-alarm="${al.id}">Cancel</button></td></tr>`
+          `<td><button type="button" class="btn-danger-sm" data-cancel-alarm="${al.id}">${escapeHtml(t("wheel.cancel"))}</button></td></tr>`
       )
       .join("");
     tbody.querySelectorAll("[data-cancel-alarm]").forEach((btn) => {
@@ -487,17 +626,20 @@ function renderWheel(data) {
           body: JSON.stringify({ action: "cancel", alarm_id: aid }),
         });
         renderWheel(next);
-        announce(next.note);
+        announce(formatServerNote(next));
       });
     });
   }
 
   const firedEl = document.getElementById("wheel-fired-log");
   if (!data.fired_log.length) {
-    firedEl.innerHTML = `<div class="muted">Advance the wheel clock to trigger scheduled alarms.</div>`;
+    firedEl.innerHTML = `<div class="muted">${escapeHtml(t("wheel.noFired"))}</div>`;
   } else {
     firedEl.innerHTML = data.fired_log
-      .map((f) => `<div class="fired-row">[tick ${f.at_tick}] FIRED ${escapeHtml(f.value)}</div>`)
+      .map(
+        (f) =>
+          `<div class="fired-row">${escapeHtml(t("wheel.firedEntry", { tick: f.at_tick, value: f.value }))}</div>`
+      )
       .join("");
   }
 }
@@ -514,7 +656,7 @@ function initWheelTab() {
       }),
     });
     renderWheel(data);
-    announce(data.note);
+    announce(formatServerNote(data));
   });
 
   document.querySelectorAll("[data-wheel-step]").forEach((btn) => {
@@ -525,7 +667,7 @@ function initWheelTab() {
         body: JSON.stringify({ action: "advance", step }),
       });
       renderWheel(data);
-      announce(data.note);
+      announce(formatServerNote(data));
     });
   });
 
@@ -535,7 +677,7 @@ function initWheelTab() {
       body: JSON.stringify({ action: "reset" }),
     });
     renderWheel(data);
-    announce("Timing wheel reset.");
+    announce(t("wheel.announceReset"));
   });
 }
 
@@ -552,20 +694,12 @@ const DIFF_PRESETS = {
   },
 };
 
-async function runPatdiff() {
-  const old_text = document.getElementById("diff-old").value;
-  const new_text = document.getElementById("diff-new").value;
-  const res = await apiFetch("/api/patdiff", {
-    method: "POST",
-    body: JSON.stringify({ old_text, new_text }),
-  });
-
-  document.getElementById("diff-summary").textContent =
-    `${res.summary.equal} equal · -${res.summary.deleted} deleted · +${res.summary.inserted} inserted`;
-
+function renderDiffResult(res) {
+  diffState = res;
+  document.getElementById("diff-summary").textContent = t("diff.summary", res.summary);
   const container = document.getElementById("diff-output");
   if (!res.rows.length) {
-    container.innerHTML = `<div class="muted" style="padding:12px">Inputs are empty.</div>`;
+    container.innerHTML = `<div class="muted" style="padding:12px">${escapeHtml(t("diff.empty"))}</div>`;
     return;
   }
   container.innerHTML = res.rows
@@ -590,6 +724,16 @@ async function runPatdiff() {
     .join("");
 }
 
+async function runPatdiff() {
+  const old_text = document.getElementById("diff-old").value;
+  const new_text = document.getElementById("diff-new").value;
+  const res = await apiFetch("/api/patdiff", {
+    method: "POST",
+    body: JSON.stringify({ old_text, new_text }),
+  });
+  renderDiffResult(res);
+}
+
 function initDiffTab() {
   document.getElementById("diff-old").value = DIFF_PRESETS.code.old;
   document.getElementById("diff-new").value = DIFF_PRESETS.code.new;
@@ -606,22 +750,74 @@ function initDiffTab() {
   });
   document.getElementById("diff-run-btn").addEventListener("click", () => {
     runPatdiff();
-    announce("Patience Diff computed.");
+    announce(t("diff.announce"));
   });
 }
 
 /* ---------------- Tab 5: Live Benchmarks ---------------- */
 
+function renderBenchResult(res) {
+  benchState = res;
+  const outEl = document.getElementById("bench-results");
+  const statusEl = document.getElementById("bench-status");
+  const pg = res.portfolio_greeks;
+  const im = res.incr_map_orderbook;
+  const tw = res.timing_wheel;
+
+  const pgPct = Math.max(4, Math.round((pg.incremental_ms / Math.max(1, pg.naive_ms)) * 100));
+  const imPct = Math.max(4, Math.round((im.incremental_ms / Math.max(1, im.naive_ms)) * 100));
+
+  outEl.innerHTML = `
+    <article class="bench-card">
+      <h3>${escapeHtml(t("bench.card1Title"))}</h3>
+      <p class="muted">${escapeHtml(t("bench.card1Sub", { options: pg.options, underlyings: pg.underlyings, ticks: pg.ticks }))}</p>
+      <div class="bench-speedup">${escapeHtml(t("bench.faster", { x: pg.speedup_x }))}</div>
+      <div class="bench-bar-row">
+        <div class="bench-bar-meta"><span>${escapeHtml(t("bench.card1Incr", { evals: pg.node_evals_incremental.toLocaleString() }))}</span><span class="mono">${pg.incremental_ms} ms</span></div>
+        <div class="progress-track"><div class="bench-bar-fill-incr" style="width:${pgPct}%"></div></div>
+      </div>
+      <div class="bench-bar-row">
+        <div class="bench-bar-meta"><span>${escapeHtml(t("bench.card1Naive", { evals: pg.node_evals_naive.toLocaleString() }))}</span><span class="mono">${pg.naive_ms} ms</span></div>
+        <div class="progress-track"><div class="bench-bar-fill-naive" style="width:100%"></div></div>
+      </div>
+      <p class="muted mono">${escapeHtml(t("bench.card1Drift", { pv: pg.max_pv_error.toExponential(2), delta: pg.max_delta_error.toExponential(2) }))}</p>
+    </article>
+
+    <article class="bench-card">
+      <h3>${escapeHtml(t("bench.card2Title"))}</h3>
+      <p class="muted">${escapeHtml(t("bench.card2Sub", { levels: im.levels.toLocaleString(), ticks: im.ticks }))}</p>
+      <div class="bench-speedup">${escapeHtml(t("bench.faster", { x: im.speedup_x }))}</div>
+      <div class="bench-bar-row">
+        <div class="bench-bar-meta"><span>${escapeHtml(t("bench.card2Incr"))}</span><span class="mono">${im.incremental_ms} ms</span></div>
+        <div class="progress-track"><div class="bench-bar-fill-incr" style="width:${imPct}%"></div></div>
+      </div>
+      <div class="bench-bar-row">
+        <div class="bench-bar-meta"><span>${escapeHtml(t("bench.card2Naive"))}</span><span class="mono">${im.naive_ms} ms</span></div>
+        <div class="progress-track"><div class="bench-bar-fill-naive" style="width:100%"></div></div>
+      </div>
+      <p class="muted mono">${escapeHtml(t("bench.card2Drift", { err: im.max_error.toExponential(2) }))}</p>
+    </article>
+
+    <article class="bench-card">
+      <h3>${escapeHtml(t("bench.card3Title"))}</h3>
+      <p class="muted">${escapeHtml(t("bench.card3Sub", { alarms: tw.alarms.toLocaleString() }))}</p>
+      <div class="bench-speedup">${escapeHtml(t("bench.card3Rate", { rate: tw.ops_per_sec.toLocaleString() }))}</div>
+      <p class="muted mono">${escapeHtml(t("bench.card3Timing", { sched: tw.schedule_ms, fire: tw.advance_fire_ms }))}</p>
+      <p class="muted mono">${escapeHtml(t("bench.card3Fired", { fired: tw.fired.toLocaleString() }))}</p>
+    </article>
+  `;
+  statusEl.textContent = t("bench.done");
+}
+
 function initBenchTab() {
   const form = document.getElementById("bench-form");
   const btn = document.getElementById("bench-run-btn");
   const statusEl = document.getElementById("bench-status");
-  const outEl = document.getElementById("bench-results");
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     btn.disabled = true;
-    statusEl.textContent = "Running live Python benchmarks…";
+    statusEl.textContent = t("bench.running");
     try {
       const payload = {
         options: Number(document.getElementById("b-options").value),
@@ -634,56 +830,10 @@ function initBenchTab() {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      const pg = res.portfolio_greeks;
-      const im = res.incr_map_orderbook;
-      const tw = res.timing_wheel;
-
-      const pgPct = Math.max(4, Math.round((pg.incremental_ms / Math.max(1, pg.naive_ms)) * 100));
-      const imPct = Math.max(4, Math.round((im.incremental_ms / Math.max(1, im.naive_ms)) * 100));
-
-      outEl.innerHTML = `
-        <article class="bench-card">
-          <h3>Option Portfolio Greeks DAG</h3>
-          <p class="muted">${pg.options} options · ${pg.underlyings} underlyings · ${pg.ticks} ticks</p>
-          <div class="bench-speedup">${pg.speedup_x}x faster</div>
-          <div class="bench-bar-row">
-            <div class="bench-bar-meta"><span>Incremental (${pg.node_evals_incremental.toLocaleString()} evals)</span><span class="mono">${pg.incremental_ms} ms</span></div>
-            <div class="progress-track"><div class="bench-bar-fill-incr" style="width:${pgPct}%"></div></div>
-          </div>
-          <div class="bench-bar-row">
-            <div class="bench-bar-meta"><span>Naive Full (${pg.node_evals_naive.toLocaleString()} evals)</span><span class="mono">${pg.naive_ms} ms</span></div>
-            <div class="progress-track"><div class="bench-bar-fill-naive" style="width:100%"></div></div>
-          </div>
-          <p class="muted mono">PV drift: ${pg.max_pv_error.toExponential(2)} · Delta drift: ${pg.max_delta_error.toExponential(2)}</p>
-        </article>
-
-        <article class="bench-card">
-          <h3>IncrMap L2 Order Book</h3>
-          <p class="muted">${im.levels.toLocaleString()} price levels · ${im.ticks} quote updates</p>
-          <div class="bench-speedup">${im.speedup_x}x faster</div>
-          <div class="bench-bar-row">
-            <div class="bench-bar-meta"><span>IncrMap O(|delta|)</span><span class="mono">${im.incremental_ms} ms</span></div>
-            <div class="progress-track"><div class="bench-bar-fill-incr" style="width:${imPct}%"></div></div>
-          </div>
-          <div class="bench-bar-row">
-            <div class="bench-bar-meta"><span>Naive Full Rescan</span><span class="mono">${im.naive_ms} ms</span></div>
-            <div class="progress-track"><div class="bench-bar-fill-naive" style="width:100%"></div></div>
-          </div>
-          <p class="muted mono">Numerical drift: ${im.max_error.toExponential(2)}</p>
-        </article>
-
-        <article class="bench-card">
-          <h3>Hierarchical TimingWheel</h3>
-          <p class="muted">${tw.alarms.toLocaleString()} alarms scheduled &amp; cascaded</p>
-          <div class="bench-speedup">${tw.ops_per_sec.toLocaleString()} /s</div>
-          <p class="muted mono">Schedule: ${tw.schedule_ms} ms · Advance &amp; Fire: ${tw.advance_fire_ms} ms</p>
-          <p class="muted mono">Alarms fired in exact tick order: ${tw.fired.toLocaleString()}</p>
-        </article>
-      `;
-      statusEl.textContent = "Benchmarks completed live on the server.";
-      announce(`Benchmarks complete. Portfolio DAG speedup ${pg.speedup_x}x.`);
+      renderBenchResult(res);
+      announce(t("bench.announce", { x: res.portfolio_greeks.speedup_x }));
     } catch (err) {
-      statusEl.textContent = `Benchmark error: ${err.message}`;
+      statusEl.textContent = t("bench.err", { msg: err.message });
     } finally {
       btn.disabled = false;
     }
@@ -694,6 +844,7 @@ function initBenchTab() {
 
 async function bootstrap() {
   initThemeToggle();
+  initLanguageSwitcher();
   initTabs();
   initPortfolioTab();
   initOrderBookTab();
@@ -713,7 +864,7 @@ async function bootstrap() {
     await runPatdiff();
     updateExportLinks();
   } catch (err) {
-    document.getElementById("dag-note").textContent = `Failed to connect to engine: ${err.message}`;
+    document.getElementById("dag-note").textContent = t("dag.connectError", { msg: err.message });
   }
 }
 

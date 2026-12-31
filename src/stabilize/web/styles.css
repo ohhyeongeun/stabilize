@@ -54,7 +54,7 @@
   color-scheme: light dark;
   accent-color: var(--accent);
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "IBM Plex Sans", "Noto Sans KR", "Noto Sans SC", "Apple SD Gothic Neo", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --radius: 10px;
 }
@@ -240,6 +240,24 @@ pre,
 }
 
 .header-link:hover {
+  background: var(--surface-alt);
+}
+
+.lang-select {
+  width: auto;
+  min-inline-size: 96px;
+  min-block-size: 36px;
+  padding: 6px 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.lang-select:hover {
   background: var(--surface-alt);
 }
 

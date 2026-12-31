@@ -49,6 +49,11 @@ def test_webapp_end_to_end_endpoints() -> None:
         st, _, js_body = _req(base, "/app.js")
         assert st == 200 and b"apiFetch" in js_body
 
+        st, _, i18n_body = _req(base, "/i18n.js")
+        assert st == 200
+        assert "한국어".encode() in i18n_body or "워크벤치".encode() in i18n_body
+        assert "工作台".encode() in i18n_body
+
         st, _, health_raw = _req(base, "/api/health")
         assert st == 200 and json.loads(health_raw)["status"] == "ok"
 
@@ -59,6 +64,7 @@ def test_webapp_end_to_end_endpoints() -> None:
         p0 = json.loads(p0_raw)
         assert p0["metrics"]["regime"] == "NORMAL"
         assert p0["stats"]["invariants_ok"] is True
+        assert p0["note_key"] == "note.dag.init"
 
         st, _, p1_raw = _req(
             base, "/api/portfolio", method="POST", payload={"action": "noise"}, session_id=sid

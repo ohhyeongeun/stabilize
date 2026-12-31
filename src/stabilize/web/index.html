@@ -9,11 +9,11 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <a href="#main-content" class="skip-link visually-hidden">Skip to workbench</a>
+  <a href="#main-content" class="skip-link visually-hidden" data-i18n="skip.link">Skip to workbench</a>
 
   <header class="site-header">
     <div class="header-inner">
@@ -29,14 +29,20 @@
         </svg>
         <div>
           <h1 class="site-title">stabilize</h1>
-          <p class="site-subtitle">Glitch-Free Self-Adjusting Computation Workbench</p>
+          <p class="site-subtitle" data-i18n="header.subtitle">Glitch-Free Self-Adjusting Computation Workbench</p>
         </div>
       </div>
 
       <div class="header-actions">
-        <a class="header-link" href="https://github.com/ohhyeongeun/stabilize" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a class="header-link" href="https://github.com/ohhyeongeun/stabilize/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Architecture</a>
-        <button type="button" id="theme-toggle" class="btn-ghost" aria-label="Toggle color theme" aria-pressed="false">
+        <a class="header-link" href="https://github.com/ohhyeongeun/stabilize" target="_blank" rel="noopener noreferrer" data-i18n="header.github">GitHub</a>
+        <a class="header-link" href="https://github.com/ohhyeongeun/stabilize/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer" data-i18n="header.architecture">Architecture</a>
+        <label for="lang-select" class="visually-hidden" data-i18n="header.langLabel">Language</label>
+        <select id="lang-select" class="lang-select" data-i18n-aria="header.langLabel" aria-label="Language">
+          <option value="en" lang="en">English</option>
+          <option value="ko" lang="ko">한국어</option>
+          <option value="zh" lang="zh-Hans">简体中文</option>
+        </select>
+        <button type="button" id="theme-toggle" class="btn-ghost" data-i18n-aria="theme.toggleAria" aria-label="Toggle color theme" aria-pressed="false">
           <span id="theme-label">Theme: Auto</span>
         </button>
       </div>
@@ -48,12 +54,12 @@
 
     <div class="tabs-shell">
       <div class="tablist-scroller">
-        <div id="workbench-tablist" class="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="Interactive workbenches">
-          <button type="button" role="tab" id="tab-dag" class="tab-btn" aria-selected="true" focusgroupstart data-panel="panel-dag">DAG &amp; Portfolio Risk</button>
-          <button type="button" role="tab" id="tab-book" class="tab-btn" aria-selected="false" data-panel="panel-book">L2 Order Book (IncrMap)</button>
-          <button type="button" role="tab" id="tab-wheel" class="tab-btn" aria-selected="false" data-panel="panel-wheel">Timing Wheel &amp; Clock</button>
-          <button type="button" role="tab" id="tab-diff" class="tab-btn" aria-selected="false" data-panel="panel-diff">Patience Diff</button>
-          <button type="button" role="tab" id="tab-bench" class="tab-btn" aria-selected="false" data-panel="panel-bench">Live Benchmarks</button>
+        <div id="workbench-tablist" class="tablist" role="tablist" focusgroup="tablist nomemory" data-i18n-aria="tabs.aria" aria-label="Interactive workbenches">
+          <button type="button" role="tab" id="tab-dag" class="tab-btn" aria-selected="true" focusgroupstart data-panel="panel-dag" data-i18n="tab.dag">DAG &amp; Portfolio Risk</button>
+          <button type="button" role="tab" id="tab-book" class="tab-btn" aria-selected="false" data-panel="panel-book" data-i18n="tab.book">L2 Order Book (IncrMap)</button>
+          <button type="button" role="tab" id="tab-wheel" class="tab-btn" aria-selected="false" data-panel="panel-wheel" data-i18n="tab.wheel">Timing Wheel &amp; Clock</button>
+          <button type="button" role="tab" id="tab-diff" class="tab-btn" aria-selected="false" data-panel="panel-diff" data-i18n="tab.diff">Patience Diff</button>
+          <button type="button" role="tab" id="tab-bench" class="tab-btn" aria-selected="false" data-panel="panel-bench" data-i18n="tab.bench">Live Benchmarks</button>
         </div>
       </div>
 
@@ -63,13 +69,13 @@
           <div class="panel-body">
             <div class="section-head">
               <div>
-                <h2>Topological DAG &amp; Option Portfolio Greeks</h2>
-                <p class="lead">Mutate market inputs, trigger cutoff pruning or dynamic <code>bind</code> regime switches, and inspect exact height-ordered stabilization cycles.</p>
+                <h2 data-i18n="dag.heading">Topological DAG &amp; Option Portfolio Greeks</h2>
+                <p class="lead" data-i18n-html="dag.lead">Mutate market inputs, trigger cutoff pruning or dynamic <code>bind</code> regime switches, and inspect exact height-ordered stabilization cycles.</p>
               </div>
               <div class="action-row">
-                <a id="export-dot-link" class="btn-secondary" href="/api/portfolio/export/dot">Export DOT</a>
-                <a id="export-perfetto-link" class="btn-secondary" href="/api/portfolio/export/perfetto">Export Perfetto JSON</a>
-                <button type="button" id="dag-reset-btn" class="btn-ghost">Reset Session</button>
+                <a id="export-dot-link" class="btn-secondary" href="/api/portfolio/export/dot" data-i18n="dag.exportDot">Export DOT</a>
+                <a id="export-perfetto-link" class="btn-secondary" href="/api/portfolio/export/perfetto" data-i18n="dag.exportPerfetto">Export Perfetto JSON</a>
+                <button type="button" id="dag-reset-btn" class="btn-ghost" data-i18n="dag.reset">Reset Session</button>
               </div>
             </div>
 
@@ -77,19 +83,19 @@
 
             <div class="workspace-grid">
               <div class="surface">
-                <h3>Market Inputs &amp; Scenarios</h3>
+                <h3 data-i18n="dag.inputsHeading">Market Inputs &amp; Scenarios</h3>
 
-                <div class="scenario-bar" role="group" aria-label="Quick stabilization scenarios">
-                  <button type="button" class="btn-scenario" data-dag-action="noise">Sub-Cutoff Noise (+0.02)</button>
-                  <button type="button" class="btn-scenario" data-dag-action="rally">AAPL Rally (+6.50)</button>
-                  <button type="button" class="btn-scenario" data-dag-action="vix_spike">Toggle VIX Stress (bind)</button>
-                  <button type="button" class="btn-scenario" data-dag-action="phantom_safe_div">Safe-Div Phantom Test</button>
+                <div class="scenario-bar" role="group" data-i18n-aria="dag.scenarioAria" aria-label="Quick stabilization scenarios">
+                  <button type="button" class="btn-scenario" data-dag-action="noise" data-i18n="dag.btnNoise">Sub-Cutoff Noise (+0.02)</button>
+                  <button type="button" class="btn-scenario" data-dag-action="rally" data-i18n="dag.btnRally">AAPL Rally (+6.50)</button>
+                  <button type="button" class="btn-scenario" data-dag-action="vix_spike" data-i18n="dag.btnVix">Toggle VIX Stress (bind)</button>
+                  <button type="button" class="btn-scenario" data-dag-action="phantom_safe_div" data-i18n="dag.btnPhantom">Safe-Div Phantom Test</button>
                 </div>
 
                 <form id="dag-form" class="controls-form">
                   <div class="field">
                     <div class="field-top">
-                      <label for="inp-aapl">AAPL Spot ($)</label>
+                      <label for="inp-aapl" data-i18n="dag.lblAapl">AAPL Spot ($)</label>
                       <output id="out-aapl" for="inp-aapl" class="mono">190.00</output>
                     </div>
                     <input id="inp-aapl" name="aapl" type="range" min="150" max="240" step="0.01" value="190" />
@@ -97,7 +103,7 @@
 
                   <div class="field">
                     <div class="field-top">
-                      <label for="inp-nvda">NVDA Spot ($)</label>
+                      <label for="inp-nvda" data-i18n="dag.lblNvda">NVDA Spot ($)</label>
                       <output id="out-nvda" for="inp-nvda" class="mono">135.00</output>
                     </div>
                     <input id="inp-nvda" name="nvda" type="range" min="90" max="180" step="0.01" value="135" />
@@ -105,7 +111,7 @@
 
                   <div class="field">
                     <div class="field-top">
-                      <label for="inp-vix">VIX Volatility Index (bind threshold ≥ 25)</label>
+                      <label for="inp-vix" data-i18n="dag.lblVix">VIX Volatility Index (bind threshold ≥ 25)</label>
                       <output id="out-vix" for="inp-vix" class="mono">16.00</output>
                     </div>
                     <input id="inp-vix" name="vix" type="range" min="10" max="45" step="0.5" value="16" />
@@ -113,35 +119,35 @@
 
                   <div class="field-split">
                     <div class="field">
-                      <label for="inp-cutoff">Cutoff Tolerance ($)</label>
+                      <label for="inp-cutoff" data-i18n="dag.lblCutoff">Cutoff Tolerance ($)</label>
                       <input id="inp-cutoff" name="cutoff_tol" type="number" min="0" max="10" step="0.01" value="0.05" />
                     </div>
                     <div class="field">
-                      <label for="inp-clock-step">Advance Clock (days)</label>
+                      <label for="inp-clock-step" data-i18n="dag.lblClock">Advance Clock (days)</label>
                       <input id="inp-clock-step" name="advance_days" type="number" min="0" max="30" step="0.5" value="0" />
                     </div>
                   </div>
 
                   <div class="form-footer">
-                    <button type="submit" class="btn-primary">Stabilize Graph</button>
-                    <span id="dag-invariant-status" class="status-pill status-ok">check_invariants(): PASS</span>
+                    <button type="submit" class="btn-primary" data-i18n="dag.submit">Stabilize Graph</button>
+                    <span id="dag-invariant-status" class="status-pill status-ok" data-i18n="dag.invariantsPass">check_invariants(): PASS</span>
                   </div>
                 </form>
 
-                <p id="dag-note" class="status-note">Loading live incremental session…</p>
+                <p id="dag-note" class="status-note" data-i18n="dag.loading">Loading live incremental session…</p>
 
                 <div class="sub-block">
-                  <h3>Option Positions</h3>
+                  <h3 data-i18n="dag.positionsHeading">Option Positions</h3>
                   <div tabindex="0" role="region" aria-labelledby="positions-caption" class="table-wrapper">
                     <table id="positions-table" class="data-table">
-                      <caption id="positions-caption" class="visually-hidden">Live Black-Scholes option position Greeks</caption>
+                      <caption id="positions-caption" class="visually-hidden" data-i18n="dag.positionsCaption">Live Black-Scholes option position Greeks</caption>
                       <thead>
                         <tr>
-                          <th scope="col">Instrument</th>
-                          <th scope="col">Price</th>
-                          <th scope="col">Delta</th>
-                          <th scope="col">Gamma</th>
-                          <th scope="col">Position PV</th>
+                          <th scope="col" data-i18n="dag.colInstrument">Instrument</th>
+                          <th scope="col" data-i18n="dag.colPrice">Price</th>
+                          <th scope="col" data-i18n="dag.colDelta">Delta</th>
+                          <th scope="col" data-i18n="dag.colGamma">Gamma</th>
+                          <th scope="col" data-i18n="dag.colPosPv">Position PV</th>
                         </tr>
                       </thead>
                       <tbody id="positions-body"></tbody>
@@ -153,43 +159,43 @@
               <div class="surface dag-surface">
                 <div class="dag-header">
                   <div>
-                    <h3>Live Topological DAG (Layered by Height)</h3>
+                    <h3 data-i18n="dag.graphHeading">Live Topological DAG (Layered by Height)</h3>
                     <p id="cycle-summary" class="muted mono"></p>
                   </div>
-                  <div class="legend" aria-label="Node state legend">
-                    <span><i class="swatch swatch-changed"></i>Changed</span>
-                    <span><i class="swatch swatch-cutoff"></i>Cutoff</span>
-                    <span><i class="swatch swatch-idle"></i>Idle</span>
-                    <span><i class="swatch swatch-obs"></i>Observed</span>
+                  <div class="legend" data-i18n-aria="dag.legendAria" aria-label="Node state legend">
+                    <span><i class="swatch swatch-changed"></i><span data-i18n="dag.legendChanged">Changed</span></span>
+                    <span><i class="swatch swatch-cutoff"></i><span data-i18n="dag.legendCutoff">Cutoff</span></span>
+                    <span><i class="swatch swatch-idle"></i><span data-i18n="dag.legendIdle">Idle</span></span>
+                    <span><i class="swatch swatch-obs"></i><span data-i18n="dag.legendObs">Observed</span></span>
                   </div>
                 </div>
 
                 <div class="scrubber-row">
-                  <label for="cycle-slider">Inspect Cycle</label>
+                  <label for="cycle-slider" data-i18n="dag.inspectCycle">Inspect Cycle</label>
                   <input id="cycle-slider" type="range" min="0" max="0" value="0" />
                   <span id="cycle-idx-label" class="mono muted">#1</span>
                 </div>
 
                 <div class="dag-viewport">
-                  <svg id="dag-svg" role="img" aria-label="Incremental computation dependency DAG layered by topological height"></svg>
+                  <svg id="dag-svg" role="img" data-i18n-aria="dag.svgAria" aria-label="Incremental computation dependency DAG layered by topological height"></svg>
                 </div>
 
-                <div id="node-inspector" class="node-inspector">
+                <div id="node-inspector" class="node-inspector" data-i18n="dag.inspectorHint">
                   Click any node in the DAG to inspect its height, cutoff policy, stabilization stamps, and current value.
                 </div>
 
                 <div class="split-lower">
                   <div>
-                    <h3>Cycle Recomputation Events</h3>
+                    <h3 data-i18n="dag.eventsHeading">Cycle Recomputation Events</h3>
                     <div tabindex="0" role="region" aria-labelledby="events-caption" class="table-wrapper compact-table">
                       <table class="data-table">
-                        <caption id="events-caption" class="visually-hidden">Nodes evaluated during the selected stabilization cycle</caption>
+                        <caption id="events-caption" class="visually-hidden" data-i18n="dag.eventsCaption">Nodes evaluated during the selected stabilization cycle</caption>
                         <thead>
                           <tr>
-                            <th scope="col">Height</th>
-                            <th scope="col">Node</th>
-                            <th scope="col">Outcome</th>
-                            <th scope="col">Duration</th>
+                            <th scope="col" data-i18n="dag.colHeight">Height</th>
+                            <th scope="col" data-i18n="dag.colNode">Node</th>
+                            <th scope="col" data-i18n="dag.colOutcome">Outcome</th>
+                            <th scope="col" data-i18n="dag.colDuration">Duration</th>
                           </tr>
                         </thead>
                         <tbody id="cycle-events-body"></tbody>
@@ -197,8 +203,8 @@
                     </div>
                   </div>
                   <div>
-                    <h3>State Delta (Patience Diff)</h3>
-                    <pre id="dag-patdiff" class="code-box mono">No state change yet.</pre>
+                    <h3 data-i18n="dag.diffHeading">State Delta (Patience Diff)</h3>
+                    <pre id="dag-patdiff" class="code-box mono"></pre>
                   </div>
                 </div>
               </div>
@@ -211,14 +217,14 @@
           <div class="panel-body">
             <div class="section-head">
               <div>
-                <h2>Incremental Level-2 Order Book (<code>IncrMap</code>)</h2>
-                <p class="lead">Backed by <code>MapVar</code>, <code>subrange</code>, <code>map_values</code>, and <code>unordered_fold</code>. Updates propagate in O(|&Delta;|) without scanning unchanged price levels.</p>
+                <h2 data-i18n-html="book.heading">Incremental Level-2 Order Book (<code>IncrMap</code>)</h2>
+                <p class="lead" data-i18n-html="book.lead">Backed by <code>MapVar</code>, <code>subrange</code>, <code>map_values</code>, and <code>unordered_fold</code>. Updates propagate in O(|&Delta;|) without scanning unchanged price levels.</p>
               </div>
               <div class="action-row">
-                <button type="button" class="btn-scenario" data-book-action="off_touch">Off-Touch Bid ($99.55)</button>
-                <button type="button" class="btn-scenario" data-book-action="sweep_ask">Sweep Best Ask</button>
-                <button type="button" class="btn-scenario" data-book-action="burst">Coalesce 50 Quotes</button>
-                <button type="button" class="btn-ghost" data-book-action="reset">Reset Book</button>
+                <button type="button" class="btn-scenario" data-book-action="off_touch" data-i18n="book.btnOffTouch">Off-Touch Bid ($99.55)</button>
+                <button type="button" class="btn-scenario" data-book-action="sweep_ask" data-i18n="book.btnSweep">Sweep Best Ask</button>
+                <button type="button" class="btn-scenario" data-book-action="burst" data-i18n="book.btnBurst">Coalesce 50 Quotes</button>
+                <button type="button" class="btn-ghost" data-book-action="reset" data-i18n="book.btnReset">Reset Book</button>
               </div>
             </div>
 
@@ -227,41 +233,41 @@
 
             <div class="workspace-grid">
               <div class="surface">
-                <h3>Submit Quote Mutation</h3>
+                <h3 data-i18n="book.formHeading">Submit Quote Mutation</h3>
                 <form id="book-form" class="controls-form">
                   <div class="field">
-                    <label for="book-side">Side</label>
+                    <label for="book-side" data-i18n="book.lblSide">Side</label>
                     <select id="book-side" name="side">
-                      <option value="bid">Bid (Near Band: $99.80–$100.05)</option>
-                      <option value="ask">Ask (Near Band: $100.00–$100.25)</option>
+                      <option value="bid" data-i18n="book.optBid">Bid (Near Band: $99.80–$100.05)</option>
+                      <option value="ask" data-i18n="book.optAsk">Ask (Near Band: $100.00–$100.25)</option>
                     </select>
                   </div>
                   <div class="field-split">
                     <div class="field">
-                      <label for="book-price">Price ($)</label>
+                      <label for="book-price" data-i18n="book.lblPrice">Price ($)</label>
                       <input id="book-price" name="price" type="number" step="0.05" value="100.00" required />
                     </div>
                     <div class="field">
-                      <label for="book-qty">Quantity (0 removes)</label>
+                      <label for="book-qty" data-i18n="book.lblQty">Quantity (0 removes)</label>
                       <input id="book-qty" name="qty" type="number" min="0" step="10" value="350" required />
                     </div>
                   </div>
-                  <button type="submit" class="btn-primary">Apply &amp; Stabilize</button>
+                  <button type="submit" class="btn-primary" data-i18n="book.submit">Apply &amp; Stabilize</button>
                 </form>
               </div>
 
               <div class="surface">
-                <h3>Bid / Ask Depth Ladder</h3>
+                <h3 data-i18n="book.ladderHeading">Bid / Ask Depth Ladder</h3>
                 <div class="book-ladder">
                   <div>
-                    <h4 class="ladder-title bid-title">Bids</h4>
-                    <div tabindex="0" role="region" aria-label="Bid price levels" class="table-wrapper">
+                    <h4 class="ladder-title bid-title" data-i18n="book.bidsTitle">Bids</h4>
+                    <div tabindex="0" role="region" data-i18n-aria="book.bidsAria" aria-label="Bid price levels" class="table-wrapper">
                       <table class="data-table">
                         <thead>
                           <tr>
-                            <th scope="col">Price</th>
-                            <th scope="col">Qty</th>
-                            <th scope="col">Band</th>
+                            <th scope="col" data-i18n="book.colPrice">Price</th>
+                            <th scope="col" data-i18n="book.colQty">Qty</th>
+                            <th scope="col" data-i18n="book.colBand">Band</th>
                           </tr>
                         </thead>
                         <tbody id="bids-body"></tbody>
@@ -269,14 +275,14 @@
                     </div>
                   </div>
                   <div>
-                    <h4 class="ladder-title ask-title">Asks</h4>
-                    <div tabindex="0" role="region" aria-label="Ask price levels" class="table-wrapper">
+                    <h4 class="ladder-title ask-title" data-i18n="book.asksTitle">Asks</h4>
+                    <div tabindex="0" role="region" data-i18n-aria="book.asksAria" aria-label="Ask price levels" class="table-wrapper">
                       <table class="data-table">
                         <thead>
                           <tr>
-                            <th scope="col">Price</th>
-                            <th scope="col">Qty</th>
-                            <th scope="col">Band</th>
+                            <th scope="col" data-i18n="book.colPrice">Price</th>
+                            <th scope="col" data-i18n="book.colQty">Qty</th>
+                            <th scope="col" data-i18n="book.colBand">Band</th>
                           </tr>
                         </thead>
                         <tbody id="asks-body"></tbody>
@@ -294,14 +300,14 @@
           <div class="panel-body">
             <div class="section-head">
               <div>
-                <h2>Hierarchical Timing Wheel &amp; Virtual Clock</h2>
-                <p class="lead">Multi-level bit-indexed wheel (<code>level_bits=(6, 4, 4)</code>) providing O(1) amortized alarm scheduling, cancellation, and cascading across time spans.</p>
+                <h2 data-i18n="wheel.heading">Hierarchical Timing Wheel &amp; Virtual Clock</h2>
+                <p class="lead" data-i18n-html="wheel.lead">Multi-level bit-indexed wheel (<code>level_bits=(6, 4, 4)</code>) providing O(1) amortized alarm scheduling, cancellation, and cascading across time spans.</p>
               </div>
               <div class="action-row">
-                <button type="button" class="btn-scenario" data-wheel-step="10">Advance +10 ticks</button>
-                <button type="button" class="btn-scenario" data-wheel-step="50">Advance +50 ticks</button>
-                <button type="button" class="btn-scenario" data-wheel-step="200">Advance +200 ticks</button>
-                <button type="button" class="btn-ghost" id="wheel-reset-btn">Reset Wheel</button>
+                <button type="button" class="btn-scenario" data-wheel-step="10" data-i18n="wheel.step10">Advance +10 ticks</button>
+                <button type="button" class="btn-scenario" data-wheel-step="50" data-i18n="wheel.step50">Advance +50 ticks</button>
+                <button type="button" class="btn-scenario" data-wheel-step="200" data-i18n="wheel.step200">Advance +200 ticks</button>
+                <button type="button" class="btn-ghost" id="wheel-reset-btn" data-i18n="wheel.reset">Reset Wheel</button>
               </div>
             </div>
 
@@ -310,36 +316,36 @@
 
             <div class="workspace-grid">
               <div class="surface">
-                <h3>Schedule Alarm</h3>
+                <h3 data-i18n="wheel.formHeading">Schedule Alarm</h3>
                 <form id="wheel-form" class="controls-form">
                   <div class="field">
-                    <label for="wheel-label">Alarm Label</label>
+                    <label for="wheel-label" data-i18n="wheel.lblLabel">Alarm Label</label>
                     <input id="wheel-label" name="label" type="text" value="margin-check" maxlength="40" required />
                   </div>
                   <div class="field">
-                    <label for="wheel-delay">Delay (ticks from now)</label>
+                    <label for="wheel-delay" data-i18n="wheel.lblDelay">Delay (ticks from now)</label>
                     <input id="wheel-delay" name="delay" type="number" min="0" max="5000" value="35" required />
                   </div>
-                  <button type="submit" class="btn-primary">Add Alarm</button>
+                  <button type="submit" class="btn-primary" data-i18n="wheel.submit">Add Alarm</button>
                 </form>
 
                 <div class="sub-block">
-                  <h3>Wheel Level Occupancy</h3>
+                  <h3 data-i18n="wheel.levelsHeading">Wheel Level Occupancy</h3>
                   <div id="wheel-levels" class="wheel-levels"></div>
                 </div>
               </div>
 
               <div class="surface">
-                <h3>Scheduled Alarms</h3>
-                <div tabindex="0" role="region" aria-label="Scheduled timing wheel alarms" class="table-wrapper compact-table">
+                <h3 data-i18n="wheel.scheduledHeading">Scheduled Alarms</h3>
+                <div tabindex="0" role="region" data-i18n-aria="wheel.scheduledAria" aria-label="Scheduled timing wheel alarms" class="table-wrapper compact-table">
                   <table class="data-table">
                     <thead>
                       <tr>
-                        <th scope="col">ID</th>
-                        <th scope="col">Label</th>
-                        <th scope="col">Tick</th>
-                        <th scope="col">Level / Slot</th>
-                        <th scope="col">Action</th>
+                        <th scope="col" data-i18n="wheel.colId">ID</th>
+                        <th scope="col" data-i18n="wheel.colLabel">Label</th>
+                        <th scope="col" data-i18n="wheel.colTick">Tick</th>
+                        <th scope="col" data-i18n="wheel.colSlot">Level / Slot</th>
+                        <th scope="col" data-i18n="wheel.colAction">Action</th>
                       </tr>
                     </thead>
                     <tbody id="wheel-scheduled-body"></tbody>
@@ -347,7 +353,7 @@
                 </div>
 
                 <div class="sub-block">
-                  <h3>Fired Alarm Log (Chronological)</h3>
+                  <h3 data-i18n="wheel.firedHeading">Fired Alarm Log (Chronological)</h3>
                   <div id="wheel-fired-log" class="fired-log mono"></div>
                 </div>
               </div>
@@ -360,30 +366,30 @@
           <div class="panel-body">
             <div class="section-head">
               <div>
-                <h2>Patience Diff (<code>patdiff</code>) Comparator</h2>
-                <p class="lead">Unique-line Patience Sorting LIS anchoring with recursive sub-block alignment and word-level inline refinement.</p>
+                <h2 data-i18n-html="diff.heading">Patience Diff (<code>patdiff</code>) Comparator</h2>
+                <p class="lead" data-i18n="diff.lead">Unique-line Patience Sorting LIS anchoring with recursive sub-block alignment and word-level inline refinement.</p>
               </div>
               <div class="action-row">
-                <button type="button" class="btn-secondary" id="diff-preset-code">Code Refactor Preset</button>
-                <button type="button" class="btn-secondary" id="diff-preset-risk">Risk Snapshot Preset</button>
-                <button type="button" class="btn-primary" id="diff-run-btn">Compute Patience Diff</button>
+                <button type="button" class="btn-secondary" id="diff-preset-code" data-i18n="diff.presetCode">Code Refactor Preset</button>
+                <button type="button" class="btn-secondary" id="diff-preset-risk" data-i18n="diff.presetRisk">Risk Snapshot Preset</button>
+                <button type="button" class="btn-primary" id="diff-run-btn" data-i18n="diff.run">Compute Patience Diff</button>
               </div>
             </div>
 
             <div class="diff-inputs">
               <div class="field">
-                <label for="diff-old">Before (Old Text)</label>
+                <label for="diff-old" data-i18n="diff.lblOld">Before (Old Text)</label>
                 <textarea id="diff-old" rows="10" class="mono" spellcheck="false"></textarea>
               </div>
               <div class="field">
-                <label for="diff-new">After (New Text)</label>
+                <label for="diff-new" data-i18n="diff.lblNew">After (New Text)</label>
                 <textarea id="diff-new" rows="10" class="mono" spellcheck="false"></textarea>
               </div>
             </div>
 
             <div class="surface">
               <div class="dag-header">
-                <h3>Refined Patience Diff Output</h3>
+                <h3 data-i18n="diff.outputHeading">Refined Patience Diff Output</h3>
                 <span id="diff-summary" class="mono muted"></span>
               </div>
               <div id="diff-output" class="diff-viewer mono"></div>
@@ -396,32 +402,32 @@
           <div class="panel-body">
             <div class="section-head">
               <div>
-                <h2>Live Incremental vs. Naive Benchmarks</h2>
-                <p class="lead">Execute the real Python stabilization engine head-to-head against full recomputation across Black-Scholes option DAGs, L2 order books, and timing wheel cascades.</p>
+                <h2 data-i18n="bench.heading">Live Incremental vs. Naive Benchmarks</h2>
+                <p class="lead" data-i18n="bench.lead">Execute the real Python stabilization engine head-to-head against full recomputation across Black-Scholes option DAGs, L2 order books, and timing wheel cascades.</p>
               </div>
             </div>
 
             <div class="surface">
               <form id="bench-form" class="bench-controls">
                 <div class="field">
-                  <label for="b-options">Options</label>
+                  <label for="b-options" data-i18n="bench.lblOptions">Options</label>
                   <input id="b-options" name="options" type="number" min="100" max="2000" step="100" value="600" />
                 </div>
                 <div class="field">
-                  <label for="b-ticks">Market Ticks</label>
+                  <label for="b-ticks" data-i18n="bench.lblTicks">Market Ticks</label>
                   <input id="b-ticks" name="ticks" type="number" min="50" max="500" step="50" value="250" />
                 </div>
                 <div class="field">
-                  <label for="b-map-size">Orderbook Levels</label>
+                  <label for="b-map-size" data-i18n="bench.lblLevels">Orderbook Levels</label>
                   <input id="b-map-size" name="map_size" type="number" min="500" max="10000" step="500" value="4000" />
                 </div>
                 <div class="field">
-                  <label for="b-alarms">Wheel Alarms</label>
+                  <label for="b-alarms" data-i18n="bench.lblAlarms">Wheel Alarms</label>
                   <input id="b-alarms" name="alarms" type="number" min="1000" max="30000" step="1000" value="15000" />
                 </div>
-                <button type="submit" id="bench-run-btn" class="btn-primary">Run Live Benchmark</button>
+                <button type="submit" id="bench-run-btn" class="btn-primary" data-i18n="bench.run">Run Live Benchmark</button>
               </form>
-              <div id="bench-status" class="status-note">Click "Run Live Benchmark" to measure live execution speedups.</div>
+              <div id="bench-status" class="status-note" data-i18n="bench.idle">Click "Run Live Benchmark" to measure live execution speedups.</div>
             </div>
 
             <div id="bench-results" class="bench-results"></div>
@@ -433,11 +439,12 @@
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <span><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street's open-source ecosystem.</span>
+      <span data-i18n-html="footer.copy"><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street's open-source ecosystem.</span>
       <a href="https://github.com/ohhyeongeun/stabilize" target="_blank" rel="noopener noreferrer">github.com/ohhyeongeun/stabilize</a>
     </div>
   </footer>
 
+  <script src="/i18n.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

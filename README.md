@@ -6,6 +6,8 @@
 [![Typed](https://img.shields.io/badge/typing-strict%20PEP%20561-3178c6.svg)](src/stabilize/py.typed)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
+**English** · [한국어](docs/README.ko.md) · [简体中文](docs/README.zh-CN.md)
+
 **Glitch-free self-adjusting computation for Python** — dynamic incremental DAGs, diff-propagating maps, hierarchical timing wheels, Patience Diff, expect-testing, and Perfetto/HTML stabilization traces.
 
 Designed from the open-source engineering architecture of [Jane Street (`github.com/janestreet`)](https://github.com/janestreet) and engineered in pure, strictly typed Python 3.10+ with **zero runtime dependencies**.

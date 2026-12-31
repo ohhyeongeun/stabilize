@@ -151,6 +151,8 @@ class PortfolioWorkbench:
         self.obs_safe: Observer[float] = self.state.observe(self.safe_ratio)
 
         self.last_note: str = "Initialized portfolio DAG and stabilized."
+        self.last_note_key: str = "note.dag.init"
+        self.last_note_params: dict[str, Any] = {}
         self.prev_snapshot_text: str = ""
         self.last_diff: str = ""
         self.state.stabilize()
@@ -194,11 +196,18 @@ class PortfolioWorkbench:
                 f"Applied sub-cutoff tick AAPL +{bump:.4f} "
                 f"(tolerance {self.cutoff_tol:.4f}) — downstream pruned."
             )
+            self.last_note_key = "note.dag.noise"
+            self.last_note_params = {
+                "bump": f"{bump:.4f}",
+                "tol": f"{self.cutoff_tol:.4f}",
+            }
         elif action == "rally":
             self.aapl_spot.set(round(self.aapl_spot.value + 6.5, 2))
             self.last_note = (
                 f"AAPL jumped to {self.aapl_spot.value:.2f} — NVDA branch remained untouched."
             )
+            self.last_note_key = "note.dag.rally"
+            self.last_note_params = {"aapl": f"{self.aapl_spot.value:.2f}"}
         elif action == "vix_spike":
             new_vix = 28.5 if self.vix.value < 25.0 else 15.5
             self.vix.set(new_vix)
@@ -208,6 +217,8 @@ class PortfolioWorkbench:
                 f"VIX moved to {new_vix:.1f} & Clock +2.0d — bind rewired graph to {target} "
                 f"and invalidated old RHS scope."
             )
+            self.last_note_key = "note.dag.vix_spike"
+            self.last_note_params = {"vix": f"{new_vix:.1f}", "regime": target}
         elif action == "phantom_safe_div":
             if self.use_inv.value:
                 self.denom.set(0.0)
@@ -216,10 +227,14 @@ class PortfolioWorkbench:
                     "Simultaneously set denom=0.0 and disabled guard: bind.lhs_change ran "
                     "before inv_denom (zero phantom ZeroDivisionError)."
                 )
+                self.last_note_key = "note.dag.phantom_off"
+                self.last_note_params = {}
             else:
                 self.denom.set(2.5)
                 self.use_inv.set(True)
                 self.last_note = "Restored denom=2.5 and re-enabled dynamic inverse branch."
+                self.last_note_key = "note.dag.phantom_on"
+                self.last_note_params = {}
         else:
             if "aapl" in payload:
                 self.aapl_spot.set(float(payload["aapl"]))
@@ -234,6 +249,8 @@ class PortfolioWorkbench:
                 if dt > 0:
                     self.clock.advance_clock_by(dt)
             self.last_note = "Stabilized updated market parameters."
+            self.last_note_key = "note.dag.updated"
+            self.last_note_params = {}
 
         self.state.stabilize()
         self.state.check_invariants()
@@ -297,6 +314,8 @@ class PortfolioWorkbench:
                 "invariants_ok": True,
             },
             "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
             "patdiff": self.last_diff,
             "nodes": [
                 {
@@ -350,6 +369,8 @@ class OrderBookWorkbench:
         self.map_evals = 0
         self.last_tick_map_evals = 0
         self.last_note = "Initialized L2 order book with 10 bid & 10 ask levels."
+        self.last_note_key = "note.book.init"
+        self.last_note_params: dict[str, Any] = {}
         self.rng = random.Random(101)
 
         init_bids = {round(100.00 - i * 0.05, 2): float(120 + i * 45) for i in range(10)}
@@ -413,13 +434,19 @@ class OrderBookWorkbench:
                 "Updated deep off-touch bid ($99.55) outside near-touch band — "
                 "0 map_values calls & imbalance cut off."
             )
+            self.last_note_key = "note.book.off_touch"
+            self.last_note_params = {}
         elif action == "sweep_ask":
             if len(self.asks) > 0:
                 best = min(self.asks.data.keys())
                 self.asks.remove(best)
                 self.last_note = f"Swept best ask level at ${best:.2f}."
+                self.last_note_key = "note.book.sweep_ask"
+                self.last_note_params = {"price": f"{best:.2f}"}
             else:
                 self.last_note = "Ask book is empty; reset to replenish."
+                self.last_note_key = "note.book.ask_empty"
+                self.last_note_params = {}
         elif action == "burst":
             n = max(1, min(200, int(payload.get("count", 50))))
             for _ in range(n):
@@ -430,6 +457,8 @@ class OrderBookWorkbench:
                     px = round(100.05 + self.rng.randint(0, 9) * 0.05, 2)
                     self.asks.set(px, float(self.rng.randint(40, 600)))
             self.last_note = f"Coalesced {n} quote mutations into a single O(|delta|) cycle."
+            self.last_note_key = "note.book.burst"
+            self.last_note_params = {"count": n}
         else:
             side = str(payload.get("side", "bid"))
             price = round(float(payload.get("price", 100.00)), 2)
@@ -438,9 +467,17 @@ class OrderBookWorkbench:
             if qty <= 0:
                 target.remove(price)
                 self.last_note = f"Removed {side} level at ${price:.2f}."
+                self.last_note_key = "note.book.removed"
+                self.last_note_params = {"side": side, "price": f"{price:.2f}"}
             else:
                 target.set(price, qty)
                 self.last_note = f"Set {side} level ${price:.2f} -> {qty:.0f} shares."
+                self.last_note_key = "note.book.set"
+                self.last_note_params = {
+                    "side": side,
+                    "price": f"{price:.2f}",
+                    "qty": f"{qty:.0f}",
+                }
 
         self.state.stabilize()
         self.state.check_invariants()
@@ -473,6 +510,8 @@ class OrderBookWorkbench:
             "total_map_evals": self.map_evals,
             "stabilizations": self.state.stabilization_num,
             "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
         }
 
 
@@ -493,6 +532,8 @@ class TimingWheelWorkbench:
         self.entries: dict[int, _WheelAlarmEntry] = {}
         self.fired_log: list[dict[str, Any]] = []
         self.last_note = "Initialized 3-level hierarchical TimingWheel (level_bits=(6, 4, 4))."
+        self.last_note_key = "note.wheel.init"
+        self.last_note_params: dict[str, Any] = {}
         for tick, lbl in [
             (8, "market-open-ping"),
             (25, "quote-ttl-check"),
@@ -521,13 +562,19 @@ class TimingWheelWorkbench:
             target_tick = self.wheel.now_tick + delay
             self._schedule(target_tick, label)
             self.last_note = f"Scheduled '{label}' at tick {target_tick} (O(1) wheel insert)."
+            self.last_note_key = "note.wheel.add"
+            self.last_note_params = {"label": label, "tick": target_tick}
         elif action == "cancel":
             aid = int(payload.get("alarm_id", 0))
             entry = self.entries.get(aid)
             if entry is not None and self.wheel.remove(entry.alarm):
                 self.last_note = f"Cancelled alarm #{aid} ('{entry.label}') in O(1)."
+                self.last_note_key = "note.wheel.cancel"
+                self.last_note_params = {"id": aid, "label": entry.label}
             else:
                 self.last_note = f"Alarm #{aid} is no longer scheduled."
+                self.last_note_key = "note.wheel.not_found"
+                self.last_note_params = {"id": aid}
         else:
             step = max(1, min(2000, int(payload.get("step", 25))))
             target = self.wheel.now_tick + step
@@ -536,6 +583,8 @@ class TimingWheelWorkbench:
                 self.fired_log.append({"at_tick": al.at_tick, "value": al.value})
             self.fired_log = self.fired_log[-40:]
             self.last_note = f"Advanced wheel to tick {target}; fired {len(fired)} alarm(s)."
+            self.last_note_key = "note.wheel.advance"
+            self.last_note_params = {"tick": target, "count": len(fired)}
         self.wheel.check_invariant()
         return self.to_dict()
 
@@ -581,6 +630,8 @@ class TimingWheelWorkbench:
             "scheduled": scheduled,
             "fired_log": list(reversed(self.fired_log)),
             "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
         }
 
 
@@ -837,7 +888,7 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, bundle.wheel.to_dict(), session_id=sid)
                 return
 
-            if path in ("/", "/index.html", "/styles.css", "/app.js", "/favicon.svg"):
+            if path in ("/", "/index.html", "/styles.css", "/i18n.js", "/app.js", "/favicon.svg"):
                 self._serve_static("index.html" if path == "/" else path)
                 return
 
