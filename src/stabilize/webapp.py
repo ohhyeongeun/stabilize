@@ -35,6 +35,14 @@ from stabilize.clock import Clock
 from stabilize.corral import simulate_gateway_race
 from stabilize.cutoff import Cutoff
 from stabilize.engine import Incr, Observer, State, Var
+from stabilize.feeds import (
+    BytesFetcher,
+    JsonFetcher,
+    LiveMarketFeedEngine,
+    SharedMacroCache,
+    http_get_bytes,
+    http_get_json,
+)
 from stabilize.incr_map import MapVar
 from stabilize.patdiff import DiffOp, format_patdiff, patience_diff, refine_words
 from stabilize.timing_wheel import Alarm, TimingWheel
@@ -957,23 +965,43 @@ class AlertDSLWorkbench:
 class SessionBundle:
     """Isolated per-browser session holding live Python engine instances."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        macro_cache: SharedMacroCache | None = None,
+        fetch_json: JsonFetcher = http_get_json,
+        fetch_bytes: BytesFetcher = http_get_bytes,
+    ) -> None:
         self.lock = threading.Lock()
         self.portfolio = PortfolioWorkbench()
         self.orderbook = OrderBookWorkbench()
         self.l3book = L3BookWorkbench()
         self.wheel = TimingWheelWorkbench()
         self.alerts = AlertDSLWorkbench()
+        self.live = LiveMarketFeedEngine(
+            macro_cache=macro_cache,
+            fetch_json=fetch_json,
+            fetch_bytes=fetch_bytes,
+        )
         self.last_used = time.monotonic()
 
 
 class SessionManager:
     """Thread-safe bounded LRU store of active interactive sessions."""
 
-    def __init__(self, max_sessions: int = MAX_SESSIONS) -> None:
+    def __init__(
+        self,
+        max_sessions: int = MAX_SESSIONS,
+        *,
+        fetch_json: JsonFetcher = http_get_json,
+        fetch_bytes: BytesFetcher = http_get_bytes,
+    ) -> None:
         self._lock = threading.Lock()
         self._sessions: OrderedDict[str, SessionBundle] = OrderedDict()
         self._max_sessions = max_sessions
+        self._macro_cache = SharedMacroCache(ttl_s=600.0)
+        self._fetch_json = fetch_json
+        self._fetch_bytes = fetch_bytes
 
     def get_or_create(self, session_id: str | None) -> tuple[str, SessionBundle]:
         sid = (session_id or "").strip()
@@ -982,7 +1010,11 @@ class SessionManager:
         with self._lock:
             bundle = self._sessions.get(sid)
             if bundle is None:
-                bundle = SessionBundle()
+                bundle = SessionBundle(
+                    macro_cache=self._macro_cache,
+                    fetch_json=self._fetch_json,
+                    fetch_bytes=self._fetch_bytes,
+                )
                 self._sessions[sid] = bundle
                 while len(self._sessions) > self._max_sessions:
                     self._sessions.popitem(last=False)
@@ -1251,6 +1283,60 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, bundle.alerts.to_dict(), session_id=sid)
                 return
 
+            if path == "/api/live/snapshot":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.live.to_dict(), session_id=sid)
+                return
+
+            if path == "/api/live/stream":
+                sid, bundle = sessions.get_or_create(req_sid)
+                inst = qs.get("instrument", [bundle.live.instrument])[0]
+                try:
+                    interval = max(0.05, min(30.0, float(qs.get("interval", ["3.0"])[0])))
+                except ValueError:
+                    interval = 3.0
+                try:
+                    max_ticks = max(1, min(40, int(qs.get("max_ticks", ["30"])[0])))
+                except ValueError:
+                    max_ticks = 30
+                try:
+                    cutoff_raw = qs.get("cutoff", [None])[0]
+                    cutoff_usd = float(cutoff_raw) if cutoff_raw is not None else None
+                except ValueError:
+                    cutoff_usd = None
+                inc_bin = qs.get("include_binance", ["1"])[0] != "0"
+
+                self.close_connection = True
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-store")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Session-Id", sid)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                try:
+                    self.wfile.write(b"retry: 3000\n\n")
+                    self.wfile.flush()
+                    for idx in range(max_ticks):
+                        with bundle.lock:
+                            snap = bundle.live.poll(
+                                instrument=inst,
+                                cutoff_usd=cutoff_usd,
+                                include_binance=inc_bin,
+                            )
+                        frame = f"event: tick\ndata: {json.dumps(snap)}\n\n".encode()
+                        self.wfile.write(frame)
+                        self.wfile.flush()
+                        if idx + 1 < max_ticks:
+                            time.sleep(interval)
+                    self.wfile.write(b"event: done\ndata: {}\n\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                return
+
             if path in ("/", "/index.html", "/styles.css", "/i18n.js", "/app.js", "/favicon.svg"):
                 self._serve_static("index.html" if path == "/" else path)
                 return
@@ -1301,6 +1387,45 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                     with bundle.lock:
                         out = bundle.alerts.apply_update(body)
                     self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/live/poll":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    inst_raw = body.get("instrument")
+                    inst = str(inst_raw) if inst_raw is not None else None
+                    cutoff_raw = body.get("cutoff_usd")
+                    cutoff_usd = float(cutoff_raw) if cutoff_raw is not None else None
+                    inc_bin = bool(body.get("include_binance", True))
+                    force_macro = bool(body.get("force_macro", False))
+                    with bundle.lock:
+                        out = bundle.live.poll(
+                            instrument=inst,
+                            cutoff_usd=cutoff_usd,
+                            include_binance=inc_bin,
+                            force_macro=force_macro,
+                        )
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/live/sync_portfolio":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        live_snap = bundle.live.to_dict()
+                        effr = live_snap["macro"]["nyfed_effr_pct"]
+                        if effr is None:
+                            live_snap = bundle.live.poll(include_binance=False)
+                            effr = live_snap["macro"]["nyfed_effr_pct"]
+                        update_payload: dict[str, Any] = {"action": "update"}
+                        if effr is not None:
+                            update_payload["rate"] = round(float(effr) / 100.0, 6)
+                        port_out = bundle.portfolio.apply_update(update_payload)
+                        if effr is not None:
+                            port_out["note"] = (
+                                f"Synced live NY Fed EFFR ({effr:.2f}%) into portfolio DAG."
+                            )
+                            port_out["note_key"] = "note.live.synced_rate"
+                            port_out["note_params"] = {"effr": f"{effr:.2f}"}
+                    self._send_json(HTTPStatus.OK, port_out, session_id=sid)
                     return
 
                 if path == "/api/corral/race":
@@ -1354,6 +1479,9 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
 def create_server(
     host: str | None = None,
     port: int | None = None,
+    *,
+    fetch_json: JsonFetcher = http_get_json,
+    fetch_bytes: BytesFetcher = http_get_bytes,
 ) -> ThreadingHTTPServer:
     """Create a configured ``ThreadingHTTPServer`` without blocking."""
     resolved_port = int(os.environ.get("PORT", "8080")) if port is None else port
@@ -1361,7 +1489,7 @@ def create_server(
         resolved_host = "0.0.0.0" if os.environ.get("K_SERVICE") else "127.0.0.1"
     else:
         resolved_host = host
-    sessions = SessionManager()
+    sessions = SessionManager(fetch_json=fetch_json, fetch_bytes=fetch_bytes)
     handler = make_handler(sessions)
     return ThreadingHTTPServer((resolved_host, resolved_port), handler)
 

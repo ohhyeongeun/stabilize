@@ -47,6 +47,23 @@ from stabilize.engine import (
     Var,
 )
 from stabilize.expect import ExpectBuffer, ExpectMismatchError, assert_expect
+from stabilize.feeds import (
+    DeribitBookSnapshot,
+    DeribitOptionsSnapshot,
+    FeedError,
+    FeedRow,
+    LiveGreeks,
+    LiveMarketFeedEngine,
+    ProviderStatus,
+    SharedMacroCache,
+    fetch_binance_futures_ticker,
+    fetch_boc_fx,
+    fetch_deribit_options_summary,
+    fetch_deribit_orderbook,
+    fetch_ecb_fx,
+    fetch_ecb_yield,
+    fetch_nyfed_effr,
+)
 from stabilize.incr_map import IncrMap, MapDiff, MapVar
 from stabilize.patdiff import DiffLine, DiffOp, Hunk, format_patdiff, patience_diff
 from stabilize.timing_wheel import Alarm, TimingWheel
@@ -61,7 +78,7 @@ from stabilize.trace import (
     export_vcd,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "Alarm",
@@ -76,16 +93,22 @@ __all__ = [
     "Clock",
     "Cutoff",
     "CycleError",
+    "DeribitBookSnapshot",
+    "DeribitOptionsSnapshot",
     "DiffLine",
     "DiffOp",
     "EngineStats",
     "ExpectBuffer",
     "ExpectMismatchError",
+    "FeedError",
+    "FeedRow",
     "HeightExceededError",
     "Hunk",
     "Incr",
     "IncrMap",
     "L3BookBuilder",
+    "LiveGreeks",
+    "LiveMarketFeedEngine",
     "MapDiff",
     "MapVar",
     "MetaAlertFinding",
@@ -96,7 +119,9 @@ __all__ = [
     "Observer",
     "ObserverError",
     "Order",
+    "ProviderStatus",
     "Scheduler",
+    "SharedMacroCache",
     "StabilizationError",
     "StabilizationInProgressError",
     "StabilizationRecord",
@@ -117,6 +142,13 @@ __all__ = [
     "export_html_report",
     "export_speedscope",
     "export_vcd",
+    "fetch_binance_futures_ticker",
+    "fetch_boc_fx",
+    "fetch_deribit_options_summary",
+    "fetch_deribit_orderbook",
+    "fetch_ecb_fx",
+    "fetch_ecb_yield",
+    "fetch_nyfed_effr",
     "format_patdiff",
     "most_of",
     "patience_diff",

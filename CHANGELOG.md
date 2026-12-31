@@ -5,6 +5,17 @@ All notable changes to `stabilize` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-31
+
+### Added
+- **Live Financial & Macro API Connectors (`stabilize.feeds`)** integrated directly from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) with zero runtime dependencies:
+  - Live Deribit Level-2 order books (`BTC-PERPETUAL`, `ETH-PERPETUAL`) and live options ATM Implied Volatility (`get_book_summary_by_currency`).
+  - Official central bank macro benchmarks cached via thread-safe `SharedMacroCache`: NY Fed EFFR (`fetch_nyfed_effr`), ECB USD/KRW/JPY FX (`fetch_ecb_fx`) & Eurozone AAA 10Y spot yield (`fetch_ecb_yield`), and Bank of Canada `FXUSDCAD` (`fetch_boc_fx`).
+  - Optional Binance USD-M Futures ticker (`fetch_binance_futures_ticker`) preserving `open-data-api-hub`'s strict no-fabrication contract (regional HTTP 451 / upstream errors are surfaced transparently, never zero-filled).
+- **Live Incremental Pipeline (`LiveMarketFeedEngine`)**: feeds real-time Deribit order book deltas into `IncrMap` ($O(|\Delta|)$), gates spot ticks through configurable epsilon `Cutoff`, switches dynamic `bind` volatility regimes on live ATM IV, converts live Black-Scholes Greeks PV into both USD and live ECB KRW (`₩`), evaluates compiled Alert DSL rules, and diffs consecutive live ticks with `patdiff`.
+- **Real-Time Server-Sent Events & REST API (`stabilize.webapp`)**: added `GET /api/live/snapshot`, `POST /api/live/poll`, `GET /api/live/stream` (`text/event-stream` SSE), and `POST /api/live/sync_portfolio` (syncing live NY Fed EFFR into the Portfolio Risk DAG).
+- **Live API Feed Workbench Tab & CLI**: upgraded the multilingual (EN / 한국어 / 简体中文) workbench to 8 tabs with real-time SSE streaming, live SVG spot trajectory sparkline, live L2 book, central bank table, upstream latency matrix, and added `stabilize live` CLI streaming command.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

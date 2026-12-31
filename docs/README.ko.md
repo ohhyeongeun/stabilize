@@ -16,17 +16,18 @@
 
 ## 라이브 인터랙티브 웹 워크벤치
 
-브라우저에서 실제 Python `stabilize` 엔진이 구동되는 7개 워크벤치(한국어·영어·중국어 실시간 전환 지원)를 바로 체험해 볼 수 있습니다:
+브라우저에서 실제 Python `stabilize` 엔진과 [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub)의 무인증 공식 금융 API 실시간 스트림이 구동되는 8개 워크벤치(한국어·영어·중국어 실시간 전환 지원)를 바로 체험해 볼 수 있습니다:
 
 - **라이브 사이트:** https://stabilize-workbench-4t5wmjiylq-de.a.run.app/?lang=ko
 
-1. **DAG · 포트폴리오 리스크**: 블랙-숄즈 옵션 Greeks DAG, 허용 오차 `Cutoff` 노이즈 차단, 동적 `bind` 레짐 전환 및 무유령(phantom-free) 테스트, 높이 계층 SVG 인스펙터, Graphviz DOT·Perfetto·Speedscope JSON·VCD 파형 내보내기
-2. **L2 / L3 오더북 (`IncrMap` + `L3BookBuilder`)**: $O(|\Delta|)$ 호가 집계, 근접 구간 `subrange`, 개별 주문 FIFO 대기열(`ADD`/`MODIFY`/`EXECUTE`/`DELETE`) 실시간 동기화
-3. **타이밍 휠 · 가상 시계**: 다계층 휠 슬롯 점유 시각화, $O(1)$ 알람 등록/취소 및 시간 전진 발화 로그
-4. **Alert DSL · 메타 알람**: 타입 안전 Python 표현식을 MetricsQL + 증분 DAG로 컴파일(`for_cycles` 히스테리시스) 및 플래핑·알림 폭주 메타 알람 감시
-5. **구조적 동시성 (`Corral`)**: `TimingWheel` 가상 틱 기반 `any_of` 게이트웨이 레이스, 자동 형제 태스크 취소(누수 0건), 실시간 SVG 간트 타임라인
-6. **Patience Diff 비교기**: 유일행 LIS 앵커 정렬 및 단어 단위 세분화 비교기
-7. **실시간 벤치마크**: 증분 엔진 vs 전체 재계산 속도를 서버에서 실시간 측정
+1. **실시간 API 피드 (`open-data-api-hub` SSE)**: Deribit 실시간 BTC/ETH L2 오더북(`IncrMap` $O(|\Delta|)$)·옵션 내재변동성, 뉴욕연은 EFFR, ECB 환율(`USD/KRW`·`USD/JPY`)·10년물 국채 수익률, 캐나다은행 `USD/CAD`, Binance(지역 제한 투명 표시) 실시간 SSE 스트리밍 및 포트폴리오 DAG 동기화
+2. **DAG · 포트폴리오 리스크**: 블랙-숄즈 옵션 Greeks DAG, 허용 오차 `Cutoff` 노이즈 차단, 동적 `bind` 레짐 전환 및 무유령(phantom-free) 테스트, 높이 계층 SVG 인스펙터, Graphviz DOT·Perfetto·Speedscope JSON·VCD 파형 내보내기
+3. **L2 / L3 오더북 (`IncrMap` + `L3BookBuilder`)**: $O(|\Delta|)$ 호가 집계, 근접 구간 `subrange`, 개별 주문 FIFO 대기열(`ADD`/`MODIFY`/`EXECUTE`/`DELETE`) 실시간 동기화
+4. **타이밍 휠 · 가상 시계**: 다계층 휠 슬롯 점유 시각화, $O(1)$ 알람 등록/취소 및 시간 전진 발화 로그
+5. **Alert DSL · 메타 알람**: 타입 안전 Python 표현식을 MetricsQL + 증분 DAG로 컴파일(`for_cycles` 히스테리시스) 및 플래핑·알림 폭주 메타 알람 감시
+6. **구조적 동시성 (`Corral`)**: `TimingWheel` 가상 틱 기반 `any_of` 게이트웨이 레이스, 자동 형제 태스크 취소(누수 0건), 실시간 SVG 간트 타임라인
+7. **Patience Diff 비교기**: 유일행 LIS 앵커 정렬 및 단어 단위 세분화 비교기
+8. **실시간 벤치마크**: 증분 엔진 vs 전체 재계산 속도를 서버에서 실시간 측정
 
 ---
 
@@ -114,6 +115,9 @@ state.check_invariants()
 ```bash
 # 로컬 인터랙티브 웹 워크벤치 실행 (EN / 한국어 / 简体中文 지원)
 stabilize serve --port 8080
+
+# 터미널에서 open-data-api-hub 실시간 금융 API 스트리밍
+stabilize live --ticks 3 --interval 2.0 --instrument BTC-PERPETUAL
 
 # 벤치마크 실행
 stabilize bench

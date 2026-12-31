@@ -16,17 +16,18 @@
 
 ## 在线交互式 Web 工作台
 
-可直接在浏览器中体验由真实 Python `stabilize` 引擎驱动的 7 大交互式模块（支持 English / 한국어 / 简体中文 实时切换）：
+可直接在浏览器中体验由真实 Python `stabilize` 引擎与 [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) 免密钥官方金融 API 实时流驱动的 8 大交互式模块（支持 English / 한국어 / 简体中文 实时切换）：
 
 - **在线地址：** https://stabilize-workbench-4t5wmjiylq-de.a.run.app/?lang=zh
 
-1. **DAG 与期权组合风险**：实时 Black-Scholes 期权 Greeks DAG、容差 `Cutoff` 剪枝、动态 `bind` 状态切换与无幻影安全除法测试、按高度分层的交互式 SVG 拓扑图、Graphviz DOT / Perfetto / Speedscope JSON / VCD 波形导出
-2. **L2 / L3 订单簿 (`IncrMap` + `L3BookBuilder`)**：$O(|\Delta|)$ 盘口报价更新、近端区间 `subrange` 与逐笔委托 FIFO 优先队列 (`ADD`/`MODIFY`/`EXECUTE`/`DELETE`) 实时同步
-3. **分层时间轮与虚拟时钟**：多级时间轮槽位占用可视化、$O(1)$ 定时器注册/取消与按序触发日志
-4. **告警 DSL 与元告警**：类型安全 Python 告警表达式编译为 MetricsQL 与增量 DAG（支持 `for_cycles` 迟滞），并通过元告警自动发现规则抖动与持续告警风暴
-5. **结构化并发 (`Corral`)**：基于 `TimingWheel` 虚拟时钟的 `any_of` 网关连接竞态、自动取消兄弟任务（零任务泄漏）与实时 SVG 甘特时间轴
-6. **Patience Diff 对比器**：唯一行 LIS 锚点对齐及词级精细高亮对比
-7. **实时性能基准**：在服务端实时对比增量稳定化与全量重算的真实加速倍率
+1. **实时 API 行情流 (`open-data-api-hub` SSE)**：实时流式接入 Deribit BTC/ETH L2 订单簿 (`IncrMap` $O(|\Delta|)$) 与期权隐含波动率、纽约联储 EFFR、欧央行汇率 (`USD/KRW` / `USD/JPY`) 与 10 年期国债收益率、加拿大央行 `USD/CAD` 及 Binance（区域限制透明呈现），支持一键同步 EFFR 至组合 DAG
+2. **DAG 与期权组合风险**：实时 Black-Scholes 期权 Greeks DAG、容差 `Cutoff` 剪枝、动态 `bind` 状态切换与无幻影安全除法测试、按高度分层的交互式 SVG 拓扑图、Graphviz DOT / Perfetto / Speedscope JSON / VCD 波形导出
+3. **L2 / L3 订单簿 (`IncrMap` + `L3BookBuilder`)**：$O(|\Delta|)$ 盘口报价更新、近端区间 `subrange` 与逐笔委托 FIFO 优先队列 (`ADD`/`MODIFY`/`EXECUTE`/`DELETE`) 实时同步
+4. **分层时间轮与虚拟时钟**：多级时间轮槽位占用可视化、$O(1)$ 定时器注册/取消与按序触发日志
+5. **告警 DSL 与元告警**：类型安全 Python 告警表达式编译为 MetricsQL 与增量 DAG（支持 `for_cycles` 迟滞），并通过元告警自动发现规则抖动与持续告警风暴
+6. **结构化并发 (`Corral`)**：基于 `TimingWheel` 虚拟时钟的 `any_of` 网关连接竞态、自动取消兄弟任务（零任务泄漏）与实时 SVG 甘特时间轴
+7. **Patience Diff 对比器**：唯一行 LIS 锚点对齐及词级精细高亮对比
+8. **实时性能基准**：在服务端实时对比增量稳定化与全量重算的真实加速倍率
 
 ---
 
@@ -114,6 +115,9 @@ state.check_invariants()
 ```bash
 # 启动本地交互式 Web 工作台（支持 EN / 한국어 / 简体中文）
 stabilize serve --port 8080
+
+# 在终端实时拉取 open-data-api-hub 金融 API 行情流
+stabilize live --ticks 3 --interval 2.0 --instrument BTC-PERPETUAL
 
 # 运行性能基准
 stabilize bench

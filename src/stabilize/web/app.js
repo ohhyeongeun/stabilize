@@ -7,6 +7,10 @@ let sessionId = sessionStorage.getItem(SESSION_KEY) || "";
 let currentLang = "en";
 let currentThemeMode = localStorage.getItem("stabilize_theme") || "auto";
 
+let liveState = null;
+let liveEventSource = null;
+let liveStreaming = false;
+let livePolling = false;
 let portfolioState = null;
 let orderbookState = null;
 let l3State = null;
@@ -139,6 +143,8 @@ function applyLanguage(lang) {
   updateDocumentTitle();
 
   // Live re-render of all loaded dynamic views without losing session state
+  updateLiveStreamControls();
+  if (liveState) renderLiveFeed(liveState);
   if (portfolioState) renderPortfolio(portfolioState, { keepCycle: true });
   if (orderbookState) renderOrderBook(orderbookState);
   if (l3State) renderL3Book(l3State);
@@ -185,6 +191,7 @@ function initThemeToggle() {
     const next = modes[(modes.indexOf(currentThemeMode) + 1) % modes.length];
     localStorage.setItem("stabilize_theme", next);
     applyTheme(next);
+    if (liveState) renderLiveFeed(liveState);
     if (portfolioState) renderPortfolio(portfolioState, { keepCycle: true });
     if (corralState) renderCorral(corralState);
   });
@@ -1226,12 +1233,392 @@ function initBenchTab() {
   });
 }
 
+/* ---------------- Tab 1: Live Financial & Macro Feed (open-data-api-hub) ---------------- */
+
+function getLiveControlParams() {
+  const instEl = document.getElementById("live-instrument");
+  const cutEl = document.getElementById("live-cutoff");
+  const intEl = document.getElementById("live-interval");
+  const binEl = document.getElementById("live-binance");
+  return {
+    instrument: instEl ? instEl.value : "BTC-PERPETUAL",
+    cutoff_usd: cutEl ? Number(cutEl.value || 5) : 5,
+    interval: intEl ? Number(intEl.value || 3) : 3,
+    include_binance: binEl ? binEl.checked : true,
+  };
+}
+
+function updateLiveStreamControls() {
+  const badge = document.getElementById("live-stream-badge");
+  const badgeText = document.getElementById("live-stream-badge-text");
+  const toggleBtn = document.getElementById("live-stream-toggle");
+  const params = getLiveControlParams();
+  if (!badge || !badgeText || !toggleBtn) return;
+
+  badge.classList.toggle("is-streaming", liveStreaming);
+  if (liveStreaming) {
+    badgeText.textContent = t("live.badgeStreaming", { sec: params.interval });
+    toggleBtn.textContent = t("live.btnStop");
+  } else if (livePolling) {
+    badgeText.textContent = t("live.badgePolling");
+    toggleBtn.textContent = t("live.btnStart");
+  } else {
+    badgeText.textContent = t("live.badgeIdle");
+    toggleBtn.textContent = t("live.btnStart");
+  }
+}
+
+function renderLiveSparkline(history, instrument) {
+  const svg = document.getElementById("live-spark-svg");
+  if (!svg) return;
+  const width = 640;
+  const height = 130;
+  const padX = 54;
+  const padY = 20;
+  const cs = getComputedStyle(document.documentElement);
+  const muted = cs.getPropertyValue("--muted").trim() || "#64748b";
+  const border = cs.getPropertyValue("--border").trim() || "#cbd5e1";
+  const cobalt = cs.getPropertyValue("--cobalt").trim() || "#1d4ed8";
+  const emerald = cs.getPropertyValue("--emerald").trim() || "#15803d";
+
+  const key = instrument === "ETH-PERPETUAL" ? "eth" : "btc";
+  const pts = (history || []).filter((h) => typeof h[key] === "number" && h[key] > 0);
+  if (!pts.length) {
+    svg.innerHTML =
+      `<title>${escapeHtml(t("live.sparkAria"))}</title>` +
+      `<text x="${width / 2}" y="${height / 2}" text-anchor="middle" fill="${muted}" font-family="IBM Plex Sans, sans-serif" font-size="12">${escapeHtml(t("live.sparkEmpty"))}</text>`;
+    return;
+  }
+
+  const vals = pts.map((p) => p[key]);
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  const span = maxV - minV || Math.max(1, maxV * 0.0005);
+  const plotW = width - padX - 18;
+  const plotH = height - padY * 2;
+
+  const coords = pts.map((p, idx) => {
+    const x = pts.length === 1 ? padX + plotW / 2 : padX + (idx / (pts.length - 1)) * plotW;
+    const y = padY + plotH - ((p[key] - minV) / span) * plotH;
+    return { x, y, v: p[key], tick: p.tick };
+  });
+
+  const linePoints = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+  const last = coords[coords.length - 1];
+  const parts = [
+    `<title>${escapeHtml(`${instrument}: $${last.v.toLocaleString()} (${pts.length} ticks)`)}</title>`,
+    `<line x1="${padX}" y1="${padY}" x2="${width - 14}" y2="${padY}" stroke="${border}" stroke-dasharray="3,3" />`,
+    `<line x1="${padX}" y1="${height - padY}" x2="${width - 14}" y2="${height - padY}" stroke="${border}" stroke-dasharray="3,3" />`,
+    `<text x="${padX - 6}" y="${padY + 4}" text-anchor="end" fill="${muted}" font-family="IBM Plex Mono, monospace" font-size="10">$${maxV.toLocaleString(undefined, { maximumFractionDigits: 2 })}</text>`,
+    `<text x="${padX - 6}" y="${height - padY + 4}" text-anchor="end" fill="${muted}" font-family="IBM Plex Mono, monospace" font-size="10">$${minV.toLocaleString(undefined, { maximumFractionDigits: 2 })}</text>`,
+  ];
+  if (coords.length >= 2) {
+    parts.push(
+      `<polyline points="${linePoints}" fill="none" stroke="${cobalt}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />`
+    );
+  }
+  for (const c of coords) {
+    parts.push(`<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.8" fill="${cobalt}" />`);
+  }
+  parts.push(
+    `<circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="4.5" fill="${emerald}" />` +
+      `<text x="${Math.min(width - 80, last.x + 8)}" y="${Math.max(14, last.y - 6)}" fill="${emerald}" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600">#${last.tick} $${last.v.toLocaleString(undefined, { maximumFractionDigits: 2 })}</text>`
+  );
+  svg.innerHTML = parts.join("");
+}
+
+function renderLiveFeed(data) {
+  liveState = data;
+  const m = data.market || {};
+  const mac = data.macro || {};
+  const inc = data.incremental || {};
+
+  const fmtUsd = (v, digits = 2) =>
+    v === null || v === undefined
+      ? "—"
+      : `$${Number(v).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  const fmtNum = (v, digits = 2) =>
+    v === null || v === undefined
+      ? "—"
+      : Number(v).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+  const regimeText = t(`live.regime.${inc.regime || "NORMAL"}`);
+  const kpis = [
+    [t("live.kpiSpot"), `${fmtUsd(m.btc_mark, 1)} / ${fmtUsd(m.eth_mark, 1)}`, "accent-cobalt"],
+    [
+      t("live.kpiIv"),
+      m.btc_atm_iv_pct !== null && m.btc_atm_iv_pct !== undefined
+        ? `${m.btc_atm_iv_pct.toFixed(2)}% (${regimeText})`
+        : "—",
+      inc.regime === "HIGH_VOL" ? "accent-amber" : "accent-emerald",
+    ],
+    [
+      t("live.kpiMacro"),
+      `${mac.nyfed_effr_pct !== null && mac.nyfed_effr_pct !== undefined ? `${mac.nyfed_effr_pct.toFixed(2)}%` : "—"} · ${mac.usd_krw !== null && mac.usd_krw !== undefined ? `₩${fmtNum(mac.usd_krw, 1)}` : "—"}`,
+      "",
+    ],
+    [
+      t("live.kpiPv"),
+      inc.portfolio_pv_usd !== null && inc.portfolio_pv_usd !== undefined
+        ? `${fmtUsd(inc.portfolio_pv_usd, 2)} (₩${fmtNum(inc.portfolio_pv_krw, 0)})`
+        : "—",
+      "accent-emerald",
+    ],
+    [
+      t("live.kpiMap"),
+      t("book.evalsVal", { last: inc.last_tick_map_evals ?? 0, total: inc.total_levels ?? 0 }),
+      "accent-amber",
+    ],
+    [
+      t("live.kpiDag"),
+      `${inc.last_recomputed ?? 0} / ${inc.last_cutoff ?? 0}`,
+      "accent-emerald",
+    ],
+  ];
+
+  document.getElementById("live-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+
+  document.getElementById("live-note").textContent = formatServerNote(data);
+
+  document.getElementById("live-book-meta").textContent = t("live.bookMeta", {
+    spread: m.spread_usd !== null && m.spread_usd !== undefined ? m.spread_usd.toFixed(2) : "—",
+    bps: m.spread_bps !== null && m.spread_bps !== undefined ? m.spread_bps.toFixed(3) : "—",
+    imb: `${(inc.imbalance ?? 0) >= 0 ? "+" : ""}${(inc.imbalance ?? 0).toFixed(4)}`,
+    evals: inc.last_tick_map_evals ?? 0,
+    levels: inc.total_levels ?? 0,
+  });
+
+  renderLiveSparkline(data.history || [], data.instrument || "BTC-PERPETUAL");
+
+  // Official Central Bank Macro Benchmarks
+  const macroRows = [
+    ["NY Fed EFFR", mac.nyfed_effr_pct !== null && mac.nyfed_effr_pct !== undefined ? `${mac.nyfed_effr_pct.toFixed(2)}%` : "—", mac.nyfed_date || "—"],
+    ["ECB USD/KRW", mac.usd_krw !== null && mac.usd_krw !== undefined ? `₩${fmtNum(mac.usd_krw, 2)}` : "—", mac.ecb_fx_date || "—"],
+    ["ECB USD/JPY", mac.usd_jpy !== null && mac.usd_jpy !== undefined ? `¥${fmtNum(mac.usd_jpy, 2)}` : "—", mac.ecb_fx_date || "—"],
+    ["ECB EUR/USD", mac.eur_usd !== null && mac.eur_usd !== undefined ? fmtNum(mac.eur_usd, 4) : "—", mac.ecb_fx_date || "—"],
+    ["ECB AAA 10Y", mac.ecb_10y_pct !== null && mac.ecb_10y_pct !== undefined ? `${mac.ecb_10y_pct.toFixed(3)}%` : "—", mac.ecb_10y_date || "—"],
+    ["BoC USD/CAD", mac.boc_usdcad !== null && mac.boc_usdcad !== undefined ? fmtNum(mac.boc_usdcad, 4) : "—", mac.boc_date || "—"],
+  ];
+  document.getElementById("live-macro-body").innerHTML = macroRows
+    .map(
+      ([series, val, period]) =>
+        `<tr><th scope="row" class="mono">${escapeHtml(series)}</th><td class="mono">${escapeHtml(val)}</td><td class="mono muted">${escapeHtml(period)}</td></tr>`
+    )
+    .join("");
+
+  // Upstream Provider Health Matrix
+  const providers = data.providers || [];
+  document.getElementById("live-providers-body").innerHTML = providers
+    .map((p) => {
+      const badgeCls = !p.ok ? "badge-firing" : p.cached ? "badge-cached" : "badge-ok";
+      const badgeTxt = !p.ok
+        ? t("live.statusErr")
+        : p.cached
+          ? t("live.statusCached")
+          : t("live.statusLive");
+      const detail = p.ok ? `${p.row_count} rows` : p.error || "failed";
+      return (
+        `<tr>` +
+        `<th scope="row">${escapeHtml(p.label)}</th>` +
+        `<td><span class="badge ${badgeCls}">${escapeHtml(badgeTxt)}</span></td>` +
+        `<td class="mono">${p.cached ? "0 ms" : `${p.latency_ms} ms`}</td>` +
+        `<td class="mono muted">${escapeHtml(detail)}</td>` +
+        `</tr>`
+      );
+    })
+    .join("");
+
+  // Live Deribit L2 Order Book
+  const ob = data.orderbook || { bids: [], asks: [] };
+  const fmtBookRows = (rows) =>
+    rows
+      .map(
+        (r) =>
+          `<tr><td class="mono">$${Number(r.price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>` +
+          `<td class="mono">$${Number(r.qty).toLocaleString(undefined, { maximumFractionDigits: 0 })}</td></tr>`
+      )
+      .join("");
+  document.getElementById("live-bids-body").innerHTML = fmtBookRows(ob.bids || []);
+  document.getElementById("live-asks-body").innerHTML = fmtBookRows(ob.asks || []);
+
+  // Compiled Alert DSL rules on live stream
+  const liveAlerts = data.alerts || [];
+  document.getElementById("live-alerts-body").innerHTML = liveAlerts
+    .map((r) => {
+      const badgeCls =
+        r.status === "firing"
+          ? "badge-firing"
+          : r.status === "pending"
+            ? "badge-pending"
+            : "badge-ok";
+      return (
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(r.name)}</th>` +
+        `<td><span class="badge ${badgeCls}">${escapeHtml(t(`alerts.status.${r.status}`))}</span></td>` +
+        `<td class="mono muted">${escapeHtml(r.expr)}</td>` +
+        `</tr>`
+      );
+    })
+    .join("");
+
+  // Most Liquid Deribit Options
+  const topOpts = data.top_options || [];
+  document.getElementById("live-options-body").innerHTML = topOpts
+    .map(
+      (opt) =>
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(opt.instrument_name)}</th>` +
+        `<td class="mono">${opt.mark_iv !== null ? `${opt.mark_iv}%` : "—"}</td>` +
+        `<td class="mono">${opt.open_interest !== null ? Number(opt.open_interest).toLocaleString() : "—"}</td>` +
+        `</tr>`
+    )
+    .join("");
+
+  document.getElementById("live-patdiff").textContent = data.patdiff || t("live.noDiff");
+  document.getElementById("live-rows-json").textContent = JSON.stringify(data.rows || [], null, 2);
+}
+
+async function pollLiveOnce({ forceMacro = false } = {}) {
+  if (livePolling) return;
+  livePolling = true;
+  updateLiveStreamControls();
+  try {
+    const params = getLiveControlParams();
+    const data = await apiFetch("/api/live/poll", {
+      method: "POST",
+      body: JSON.stringify({
+        instrument: params.instrument,
+        cutoff_usd: params.cutoff_usd,
+        include_binance: params.include_binance,
+        force_macro: forceMacro,
+      }),
+    });
+    renderLiveFeed(data);
+    announce(formatServerNote(data));
+  } catch (err) {
+    document.getElementById("live-note").textContent = t("dag.connectError", { msg: err.message });
+  } finally {
+    livePolling = false;
+    updateLiveStreamControls();
+  }
+}
+
+function stopLiveStream() {
+  liveStreaming = false;
+  if (liveEventSource) {
+    liveEventSource.close();
+    liveEventSource = null;
+  }
+  updateLiveStreamControls();
+}
+
+function startLiveStream() {
+  stopLiveStream();
+  const params = getLiveControlParams();
+  const qs = new URLSearchParams({
+    instrument: params.instrument,
+    cutoff: String(params.cutoff_usd),
+    interval: String(params.interval),
+    include_binance: params.include_binance ? "1" : "0",
+    max_ticks: "30",
+  });
+  if (sessionId) qs.set("session", sessionId);
+
+  liveStreaming = true;
+  updateLiveStreamControls();
+  const es = new EventSource(`/api/live/stream?${qs.toString()}`);
+  liveEventSource = es;
+
+  es.addEventListener("tick", (ev) => {
+    try {
+      const snap = JSON.parse(ev.data);
+      renderLiveFeed(snap);
+    } catch {
+      /* ignore malformed SSE frame */
+    }
+  });
+
+  es.addEventListener("done", () => {
+    es.close();
+    if (liveEventSource === es) {
+      liveEventSource = null;
+      if (liveStreaming && !document.hidden) {
+        startLiveStream();
+      } else {
+        liveStreaming = false;
+        updateLiveStreamControls();
+      }
+    }
+  });
+
+  es.onerror = () => {
+    if (liveEventSource === es) {
+      es.close();
+      liveEventSource = null;
+      liveStreaming = false;
+      updateLiveStreamControls();
+    }
+  };
+}
+
+function initLiveTab() {
+  document.getElementById("live-stream-toggle").addEventListener("click", () => {
+    if (liveStreaming) {
+      stopLiveStream();
+    } else {
+      startLiveStream();
+    }
+  });
+
+  document.getElementById("live-poll-btn").addEventListener("click", () => {
+    pollLiveOnce({ forceMacro: false });
+  });
+
+  document.getElementById("live-macro-btn").addEventListener("click", () => {
+    pollLiveOnce({ forceMacro: true });
+  });
+
+  document.getElementById("live-sync-btn").addEventListener("click", async () => {
+    const portData = await apiFetch("/api/live/sync_portfolio", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    renderPortfolio(portData);
+    document.getElementById("live-note").textContent = formatServerNote(portData);
+    announce(t("live.syncedToast"));
+  });
+
+  for (const id of ["live-instrument", "live-cutoff", "live-interval", "live-binance"]) {
+    document.getElementById(id).addEventListener("change", () => {
+      if (liveStreaming) {
+        startLiveStream();
+      } else {
+        pollLiveOnce({ forceMacro: false });
+      }
+    });
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && liveStreaming) {
+      stopLiveStream();
+    }
+  });
+
+  updateLiveStreamControls();
+}
+
 /* ---------------- Bootstrap ---------------- */
 
 async function bootstrap() {
   initThemeToggle();
   initLanguageSwitcher();
   initTabs();
+  initLiveTab();
   initPortfolioTab();
   initOrderBookTab();
   initL3BookTab();
@@ -1259,8 +1646,16 @@ async function bootstrap() {
     renderAlerts(alData);
 
     await Promise.all([runCorralSimulation(), runPatdiff()]);
+
+    // Start live real-time SSE streaming from open-data-api-hub automatically when visible
+    if (!document.hidden) {
+      startLiveStream();
+    } else {
+      pollLiveOnce({ forceMacro: false });
+    }
   } catch (err) {
     document.getElementById("dag-note").textContent = t("dag.connectError", { msg: err.message });
+    document.getElementById("live-note").textContent = t("dag.connectError", { msg: err.message });
   }
 }
 

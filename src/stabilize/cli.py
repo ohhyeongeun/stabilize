@@ -579,6 +579,40 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_live(args: argparse.Namespace) -> int:
+    from stabilize.feeds import LiveMarketFeedEngine
+
+    engine = LiveMarketFeedEngine(instrument=args.instrument, cutoff_usd=args.cutoff)
+    ticks = max(1, int(args.ticks))
+    interval = max(0.0, float(args.interval))
+
+    for i in range(ticks):
+        snap = engine.poll(include_binance=not args.no_binance)
+        if args.json:
+            print(json.dumps(snap, indent=2))
+        else:
+            mkt = snap["market"]
+            mac = snap["macro"]
+            inc = snap["incremental"]
+            print(f"=== stabilize live tick #{snap['tick']} ({snap['fetched_at']}) ===")
+            print(f"  {snap['note']}")
+            print(
+                f"  BTC=${mkt['btc_mark']}  ETH=${mkt['eth_mark']}  "
+                f"ATM_IV={mkt['btc_atm_iv_pct']}% ({inc['regime']})  "
+                f"NYFed_EFFR={mac['nyfed_effr_pct']}%  ECB_USD/KRW={mac['usd_krw']}"
+            )
+            print(
+                f"  Portfolio PV=${inc['portfolio_pv_usd']} (₩{inc['portfolio_pv_krw']})  "
+                f"IncrMap={inc['last_tick_map_evals']}/{inc['total_levels']} lvls  "
+                f"DAG recomputed={inc['last_recomputed']} cutoff={inc['last_cutoff']}"
+            )
+            if snap["patdiff"]:
+                print(snap["patdiff"])
+        if i + 1 < ticks and interval > 0:
+            time.sleep(interval)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="stabilize",
@@ -621,6 +655,23 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--host", type=str, default="", help="Bind host (defaults to 127.0.0.1)")
     p_serve.add_argument("--port", type=int, default=8080, help="Port to listen on (default 8080)")
     p_serve.set_defaults(func=_cmd_serve)
+
+    p_live = sub.add_parser(
+        "live",
+        help="Stream live open-data-api-hub feeds (Deribit, NY Fed, ECB, BoC) into stabilize",
+    )
+    p_live.add_argument(
+        "--instrument",
+        choices=["BTC-PERPETUAL", "ETH-PERPETUAL"],
+        default="BTC-PERPETUAL",
+        help="Active Deribit L2 order book instrument",
+    )
+    p_live.add_argument("--ticks", type=int, default=2, help="Number of live ticks to poll")
+    p_live.add_argument("--interval", type=float, default=2.0, help="Seconds between live ticks")
+    p_live.add_argument("--cutoff", type=float, default=5.0, help="Spot cutoff tolerance in USD")
+    p_live.add_argument("--no-binance", action="store_true", help="Skip Binance USD-M probe")
+    p_live.add_argument("--json", action="store_true", help="Emit JSON snapshots")
+    p_live.set_defaults(func=_cmd_live)
 
     ns = parser.parse_args(argv)
     return int(ns.func(ns))

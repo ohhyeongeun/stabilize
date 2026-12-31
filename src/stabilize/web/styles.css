@@ -1099,6 +1099,70 @@ input[type="range"] {
   padding: 8px;
 }
 
+/* Live Market Feed (open-data-api-hub) */
+
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--muted);
+}
+
+.live-pill.is-streaming {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+  color: var(--emerald);
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.live-pill.is-streaming .live-dot {
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-pill.is-streaming .live-dot {
+    animation: none;
+  }
+}
+
+.spark-viewport {
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+#live-spark-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.badge-cached {
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+}
+
 /* Footer */
 
 .site-footer {

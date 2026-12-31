@@ -232,17 +232,24 @@ Speedup on both the Portfolio DAG and `IncrMap` benchmarks grows linearly ($O(N 
 
 ---
 
-## Interactive Web Workbench & CLI Usage
+## Interactive Web Workbench & Live Financial APIs
 
-Try the live interactive web workbench directly in your browser (running the live Python `stabilize` engine):
+Try the live 8-tab interactive web workbench directly in your browser (running the live Python `stabilize` engine connected to real zero-key public financial APIs from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) via Server-Sent Events):
 
 - **Live Site:** https://stabilize-workbench-4t5wmjiylq-de.a.run.app
+- **Live Zero-Key Upstream Feeds (`stabilize.feeds`):**
+  - **Deribit Public API:** Real-time `BTC-PERPETUAL` / `ETH-PERPETUAL` Level-2 order books streamed into `IncrMap` ($O(|\Delta|)$) and live BTC options ATM Implied Volatility driving dynamic `bind` regimes.
+  - **Official Central Banks (cached via `SharedMacroCache`):** NY Fed Effective Federal Funds Rate (EFFR → Black-Scholes risk-free rate), ECB FX (`USD/KRW`, `USD/JPY`, `EUR/USD`) & Eurozone AAA 10Y spot yield, and Bank of Canada `USD/CAD`.
+  - **Binance USD-M Futures:** Probed alongside Deribit; honors `open-data-api-hub`'s strict data contract (regional HTTP 451 or upstream failures are surfaced transparently without fabricating zeros).
 
-Or launch the exact same zero-dependency web workbench locally:
+Or launch the exact same zero-dependency web workbench or live CLI locally:
 
 ```bash
-# Start the 7-tab interactive web workbench (DAG, L2/L3 Order Book, Timing Wheel, Alert DSL, Corral Concurrency, Patience Diff, Benchmarks)
+# Start the 8-tab interactive web workbench (Live API Feed SSE, DAG, L2/L3 Book, Timing Wheel, Alert DSL, Corral, Patience Diff, Benchmarks)
 stabilize serve --port 8080
+
+# Stream real-time open-data-api-hub feeds into stabilize right in your terminal
+stabilize live --ticks 3 --interval 2.0 --instrument BTC-PERPETUAL
 
 # Run the full benchmark suite (add --json for machine-readable output)
 stabilize bench

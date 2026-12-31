@@ -55,7 +55,8 @@
     <div class="tabs-shell">
       <div class="tablist-scroller">
         <div id="workbench-tablist" class="tablist" role="tablist" focusgroup="tablist nomemory" data-i18n-aria="tabs.aria" aria-label="Interactive workbenches">
-          <button type="button" role="tab" id="tab-dag" class="tab-btn" aria-selected="true" focusgroupstart data-panel="panel-dag" data-i18n="tab.dag">DAG &amp; Portfolio Risk</button>
+          <button type="button" role="tab" id="tab-live" class="tab-btn" aria-selected="true" focusgroupstart data-panel="panel-live" data-i18n="tab.live">Live API Feed</button>
+          <button type="button" role="tab" id="tab-dag" class="tab-btn" aria-selected="false" data-panel="panel-dag" data-i18n="tab.dag">DAG &amp; Portfolio Risk</button>
           <button type="button" role="tab" id="tab-book" class="tab-btn" aria-selected="false" data-panel="panel-book" data-i18n="tab.book">L2 Order Book (IncrMap)</button>
           <button type="button" role="tab" id="tab-wheel" class="tab-btn" aria-selected="false" data-panel="panel-wheel" data-i18n="tab.wheel">Timing Wheel &amp; Clock</button>
           <button type="button" role="tab" id="tab-alerts" class="tab-btn" aria-selected="false" data-panel="panel-alerts" data-i18n="tab.alerts">Alert DSL &amp; Meta-Alerts</button>
@@ -66,8 +67,190 @@
       </div>
 
       <div class="panels-stack">
-        <!-- TAB 1: DAG & PORTFOLIO RISK -->
-        <section id="panel-dag" role="tabpanel" aria-labelledby="tab-dag" tabindex="0">
+        <!-- TAB 1: LIVE API FEED (OPEN-DATA-API-HUB) -->
+        <section id="panel-live" role="tabpanel" aria-labelledby="tab-live" tabindex="0">
+          <div class="panel-body">
+            <div class="section-head">
+              <div>
+                <h2 data-i18n-html="live.heading">Live Financial &amp; Macro Feed (<code>open-data-api-hub</code>)</h2>
+                <p class="lead" data-i18n-html="live.lead">Streams real zero-key public APIs from <a href="https://github.com/ohhyeongeun/open-data-api-hub" target="_blank" rel="noopener noreferrer">ohhyeongeun/open-data-api-hub</a> (Deribit L2 order book &amp; options IV, NY Fed EFFR, ECB FX/Yields, Bank of Canada, Binance) directly into <code>State</code>, <code>IncrMap</code>, and Alert DSL.</p>
+              </div>
+              <div class="action-row">
+                <span id="live-stream-badge" class="live-pill">
+                  <span class="live-dot" aria-hidden="true"></span>
+                  <span id="live-stream-badge-text" data-i18n="live.badgeIdle">IDLE</span>
+                </span>
+                <button type="button" id="live-stream-toggle" class="btn-primary" data-i18n="live.btnStart">Start Live Stream (SSE)</button>
+                <button type="button" id="live-poll-btn" class="btn-secondary" data-i18n="live.btnPoll">Poll Once Now</button>
+                <button type="button" id="live-macro-btn" class="btn-ghost" data-i18n="live.btnMacro">Refresh Macro</button>
+                <button type="button" id="live-sync-btn" class="btn-scenario" data-i18n="live.btnSync">Sync EFFR -&gt; Portfolio DAG</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="live-kpis"></div>
+            <p id="live-note" class="status-note" data-i18n="note.live.ready">Connecting live open-data-api-hub financial APIs…</p>
+
+            <div class="workspace-grid">
+              <div class="surface">
+                <h3 data-i18n="live.controlsHeading">Real-Time Feed Controls</h3>
+                <form id="live-controls-form" class="controls-form">
+                  <div class="field">
+                    <label for="live-instrument" data-i18n="live.lblInstrument">Active L2 Order Book (Deribit)</label>
+                    <select id="live-instrument" name="instrument">
+                      <option value="BTC-PERPETUAL">BTC-PERPETUAL (Deribit Live L2)</option>
+                      <option value="ETH-PERPETUAL">ETH-PERPETUAL (Deribit Live L2)</option>
+                    </select>
+                  </div>
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="live-cutoff" data-i18n="live.lblCutoff">Spot Cutoff Tolerance ($)</label>
+                      <input id="live-cutoff" name="cutoff_usd" type="number" min="0" max="500" step="0.5" value="5" />
+                    </div>
+                    <div class="field">
+                      <label for="live-interval" data-i18n="live.lblInterval">SSE Stream Interval</label>
+                      <select id="live-interval" name="interval">
+                        <option value="2">2s</option>
+                        <option value="3" selected>3s</option>
+                        <option value="5">5s</option>
+                        <option value="10">10s</option>
+                      </select>
+                    </div>
+                  </div>
+                  <label class="checkbox-row" for="live-binance">
+                    <input id="live-binance" name="include_binance" type="checkbox" checked />
+                    <span data-i18n="live.lblBinance">Probe Binance USD-M (honors regional HTTP 451)</span>
+                  </label>
+                </form>
+
+                <div class="sub-block">
+                  <h3 data-i18n="live.macroHeading">Official Central Bank Benchmarks</h3>
+                  <div tabindex="0" role="region" data-i18n-aria="live.macroAria" aria-label="Official central bank rates and FX benchmarks" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="live.colSeries">Series</th>
+                          <th scope="col" data-i18n="live.colValue">Value</th>
+                          <th scope="col" data-i18n="live.colDate">Period</th>
+                        </tr>
+                      </thead>
+                      <tbody id="live-macro-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="sub-block">
+                  <h3 data-i18n="live.providersHeading">Upstream Provider Health &amp; Latency</h3>
+                  <div tabindex="0" role="region" data-i18n-aria="live.providersAria" aria-label="Real-time API provider status and latency" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="live.colProvider">Provider</th>
+                          <th scope="col" data-i18n="live.colState">Status</th>
+                          <th scope="col" data-i18n="live.colLatency">Latency</th>
+                          <th scope="col" data-i18n="live.colDetail">Detail</th>
+                        </tr>
+                      </thead>
+                      <tbody id="live-providers-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div class="surface">
+                <div class="dag-header">
+                  <div>
+                    <h3 data-i18n="live.sparkHeading">Live Spot Trajectory &amp; IncrMap Efficiency</h3>
+                    <p id="live-book-meta" class="muted mono"></p>
+                  </div>
+                </div>
+                <div class="spark-viewport">
+                  <svg id="live-spark-svg" role="img" data-i18n-aria="live.sparkAria" aria-label="Live streaming spot price trajectory chart" viewBox="0 0 640 130"></svg>
+                </div>
+
+                <div class="sub-block">
+                  <h3 data-i18n="live.bookHeading">Live Deribit Level-2 Order Book (IncrMap O(|Δ|))</h3>
+                  <div class="book-ladder">
+                    <div>
+                      <h4 class="ladder-title bid-title" data-i18n="book.bidsTitle">Bids</h4>
+                      <div tabindex="0" role="region" data-i18n-aria="book.bidsAria" aria-label="Bid price levels" class="table-wrapper compact-table">
+                        <table class="data-table">
+                          <thead>
+                            <tr>
+                              <th scope="col" data-i18n="book.colPrice">Price</th>
+                              <th scope="col" data-i18n="book.colQty">Qty</th>
+                            </tr>
+                          </thead>
+                          <tbody id="live-bids-body"></tbody>
+                        </table>
+                      </div>
+                    </div>
+                    <div>
+                      <h4 class="ladder-title ask-title" data-i18n="book.asksTitle">Asks</h4>
+                      <div tabindex="0" role="region" data-i18n-aria="book.asksAria" aria-label="Ask price levels" class="table-wrapper compact-table">
+                        <table class="data-table">
+                          <thead>
+                            <tr>
+                              <th scope="col" data-i18n="book.colPrice">Price</th>
+                              <th scope="col" data-i18n="book.colQty">Qty</th>
+                            </tr>
+                          </thead>
+                          <tbody id="live-asks-body"></tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="split-lower">
+                  <div>
+                    <h3 data-i18n="live.greeksHeading">Live Option Greeks &amp; Compiled Alert DSL</h3>
+                    <div tabindex="0" role="region" data-i18n-aria="alerts.rulesAria" aria-label="Compiled incremental alert rules" class="table-wrapper compact-table">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th scope="col" data-i18n="alerts.colRule">Rule</th>
+                            <th scope="col" data-i18n="alerts.colStatus">Status</th>
+                            <th scope="col" data-i18n="alerts.colExpr">Rendered MetricsQL</th>
+                          </tr>
+                        </thead>
+                        <tbody id="live-alerts-body"></tbody>
+                      </table>
+                    </div>
+
+                    <div class="sub-block">
+                      <h3 data-i18n="live.optionsHeading">Most Liquid Deribit Options (Live OI &amp; IV)</h3>
+                      <div tabindex="0" role="region" data-i18n-aria="live.optionsHeading" aria-label="Most Liquid Deribit Options" class="table-wrapper compact-table">
+                        <table class="data-table">
+                          <thead>
+                            <tr>
+                              <th scope="col" data-i18n="live.colContract">Contract</th>
+                              <th scope="col" data-i18n="live.colMarkIv">Mark IV</th>
+                              <th scope="col" data-i18n="live.colOi">Open Int.</th>
+                            </tr>
+                          </thead>
+                          <tbody id="live-options-body"></tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 data-i18n="live.diffHeading">Live Tick Delta (Patience Diff)</h3>
+                    <pre id="live-patdiff" class="code-box mono"></pre>
+
+                    <div class="sub-block">
+                      <h3 data-i18n="live.rowsHeading">Canonical open-data-api-hub Rows</h3>
+                      <pre id="live-rows-json" class="code-box mono"></pre>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: DAG & PORTFOLIO RISK -->
+        <section id="panel-dag" role="tabpanel" aria-labelledby="tab-dag" hidden="until-found">
           <div class="panel-body">
             <div class="section-head">
               <div>
