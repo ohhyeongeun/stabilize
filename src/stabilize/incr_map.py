@@ -13,7 +13,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, TypeVar, cast
 
 from stabilize.cutoff import Cutoff
 from stabilize.engine import Incr, Observer, State, Var
@@ -597,17 +597,17 @@ class IncrMap(Generic[K, V]):
 
             if last_map_version != -1 and env.version == last_map_version + 1:
                 for k in env.diff.removed:
-                    idx = bisect_left(sorted_keys, k)
+                    idx = bisect_left(sorted_keys, cast(Any, k))
                     if idx < len(sorted_keys) and sorted_keys[idx] == k:
                         sorted_keys.pop(idx)
                 for k in env.diff.added:
-                    idx = bisect_left(sorted_keys, k)
+                    idx = bisect_left(sorted_keys, cast(Any, k))
                     sorted_keys.insert(idx, k)
             elif env.version != last_map_version:
-                sorted_keys = sorted(env.data.keys())
+                sorted_keys = sorted(cast(Any, env.data.keys()))
 
-            start = 0 if lo is None else bisect_left(sorted_keys, lo)
-            end = len(sorted_keys) if hi is None else bisect_right(sorted_keys, hi)
+            start = 0 if lo is None else bisect_left(sorted_keys, cast(Any, lo))
+            end = len(sorted_keys) if hi is None else bisect_right(sorted_keys, cast(Any, hi))
             desired_keys = sorted_keys[start:end]
             desired_set = set(desired_keys)
 
