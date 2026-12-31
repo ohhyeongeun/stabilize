@@ -98,6 +98,13 @@ def test_webapp_end_to_end_endpoints() -> None:
         st, _, perf_bytes = _req(base, "/api/portfolio/export/perfetto", session_id=sid)
         assert st == 200 and "traceEvents" in json.loads(perf_bytes)
 
+        st, _, ss_bytes = _req(base, "/api/portfolio/export/speedscope", session_id=sid)
+        ss_doc = json.loads(ss_bytes)
+        assert st == 200 and ss_doc["$schema"].startswith("https://www.speedscope.app/")
+
+        st, _, vcd_bytes = _req(base, "/api/portfolio/export/vcd", session_id=sid)
+        assert st == 200 and b"$timescale" in vcd_bytes and b"$enddefinitions" in vcd_bytes
+
         # L2 Order Book API
         st, _, b0_raw = _req(base, "/api/orderbook", session_id=sid)
         assert st == 200 and json.loads(b0_raw)["total_levels"] == 20
@@ -107,6 +114,97 @@ def test_webapp_end_to_end_endpoints() -> None:
         )
         b1 = json.loads(b1_raw)
         assert st == 200 and b1["last_tick_map_evals"] == 0
+
+        # L3 Order-by-Order BookBuilder API (HRT BookBuilder style)
+        st, _, l3_0_raw = _req(base, "/api/l3book", session_id=sid)
+        l3_0 = json.loads(l3_0_raw)
+        assert st == 200 and l3_0["order_count"] == 6
+
+        st, _, l3_add_raw = _req(
+            base,
+            "/api/l3book",
+            method="POST",
+            payload={"action": "add", "side": "bid", "price": 100.0, "qty": 90},
+            session_id=sid,
+        )
+        l3_add = json.loads(l3_add_raw)
+        assert st == 200 and l3_add["order_count"] == 7
+        new_oid = l3_add["events"][0]["order_id"]
+
+        st, _, l3_mod_raw = _req(
+            base,
+            "/api/l3book",
+            method="POST",
+            payload={"action": "modify", "order_id": new_oid, "qty": 110},
+            session_id=sid,
+        )
+        assert st == 200 and json.loads(l3_mod_raw)["note_key"] == "note.l3.modify"
+
+        st, _, l3_exec_raw = _req(
+            base,
+            "/api/l3book",
+            method="POST",
+            payload={"action": "execute", "order_id": new_oid, "fill_qty": 50},
+            session_id=sid,
+        )
+        assert st == 200 and json.loads(l3_exec_raw)["note_key"] == "note.l3.execute"
+
+        st, _, l3_del_raw = _req(
+            base,
+            "/api/l3book",
+            method="POST",
+            payload={"action": "delete", "order_id": new_oid},
+            session_id=sid,
+        )
+        assert st == 200 and json.loads(l3_del_raw)["order_count"] == 6
+
+        # Alert DSL & Meta-Alerts API (HRT HeraclesQL style)
+        st, _, al0_raw = _req(base, "/api/alerts", session_id=sid)
+        al0 = json.loads(al0_raw)
+        assert st == 200 and len(al0["rules"]) == 4 and al0["summary"]["firing"] == 0
+
+        st, _, al_flap_raw = _req(
+            base, "/api/alerts", method="POST", payload={"action": "simulate_flap"}, session_id=sid
+        )
+        al_flap = json.loads(al_flap_raw)
+        assert st == 200 and any(m["kind"] == "flapping" for m in al_flap["meta_alerts"])
+
+        st, _, al_storm_raw = _req(
+            base, "/api/alerts", method="POST", payload={"action": "simulate_storm"}, session_id=sid
+        )
+        al_storm = json.loads(al_storm_raw)
+        assert st == 200 and al_storm["summary"]["firing"] >= 1
+        assert any(m["kind"] == "sustained_storm" for m in al_storm["meta_alerts"])
+
+        st, _, al_rec_raw = _req(
+            base,
+            "/api/alerts",
+            method="POST",
+            payload={"action": "recompile", "delta_limit": 25, "for_cycles": 3},
+            session_id=sid,
+        )
+        al_rec = json.loads(al_rec_raw)
+        assert st == 200 and al_rec["config"] == {"delta_limit": 25.0, "for_cycles": 3}
+
+        # Deterministic Structured Concurrency Race API (HRT Corral style)
+        st, _, race_raw = _req(
+            base,
+            "/api/corral/race",
+            method="POST",
+            payload={
+                "primary_latency": 180,
+                "backup_stagger": 100,
+                "backup_latency": 55,
+                "timeout": 250,
+                "primary_fails": False,
+            },
+        )
+        race = json.loads(race_raw)
+        assert st == 200
+        assert race["winner"] == "backup"
+        assert race["elapsed_ms"] == 155
+        assert race["cancelled_tasks"] == 2
+        assert race["leaked_tasks"] == 0
 
         # TimingWheel API
         st, _, w0_raw = _req(base, "/api/wheel", session_id=sid)

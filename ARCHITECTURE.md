@@ -1,6 +1,6 @@
 # Architecture & Algorithmic Invariants
 
-This document details the internal algorithms and structural invariants of `stabilize`, modeled directly after Jane Street's [`incremental`](https://github.com/janestreet/incremental), [`incr_map`](https://github.com/janestreet/incr_map), [`core`](https://github.com/janestreet/core) (`Timing_wheel`), and [`patdiff`](https://github.com/janestreet/patdiff).
+This document details the internal algorithms and structural invariants of `stabilize`, modeled after Jane Street's [`incremental`](https://github.com/janestreet/incremental), [`incr_map`](https://github.com/janestreet/incr_map), [`core`](https://github.com/janestreet/core) (`Timing_wheel`), and [`patdiff`](https://github.com/janestreet/patdiff), and upgraded with Hudson River Trading's [`wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop), [`heracles-ql`](https://github.com/hudson-trading/heracles-ql), [`corral`](https://github.com/hudson-trading/corral), [`chronon`](https://github.com/hudson-trading/chronon), and [`wavetools`](https://github.com/hudson-trading/wavetools).
 
 ---
 
@@ -92,3 +92,43 @@ When `lhs` changes during stabilization:
 3. Compute the Longest Increasing Subsequence (LIS) of their indices via Patience Sorting piles with binary search in $O(k \log k)$.
 4. Recursively diff the sub-slices between unique anchors, falling back to `SequenceMatcher` only when a sub-slice contains no unique common lines.
 5. Refine adjacent equal-length delete/insert blocks at the word/token level (`refine_words`) for readable inline change highlighting.
+
+---
+
+## 7. Level-3 Order-by-Order BookBuilder (`bookbuilder`)
+
+Modeled after Hudson River Trading's [`wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop), `L3BookBuilder` maintains individual resting limit orders by price-time (FIFO) priority while feeding live aggregate depth directly into `stabilize.incr_map`:
+
+- `_orders: dict[int, Order]` indexes active order IDs for $O(1)$ lookup, execution, modification, and cancellation.
+- Per-side, per-price `OrderedDict[int, Order]` queues preserve strict FIFO arrival order.
+- `modify_order(order_id, new_qty)` implements standard exchange priority semantics: reducing size keeps existing queue position; increasing size calls `move_to_end(order_id)` to lose time priority; `new_qty <= 0` delegates to `delete_order`.
+- Every event updates only the touched price key in `_bid_levels` / `_ask_levels` (`MapVar`), letting downstream `subrange` and `unordered_fold` imbalance calculations recompute in $O(1)$ without scanning the book.
+
+---
+
+## 8. Typed Alert DSL & Meta-Alerts (`alerts`)
+
+Inspired by Hudson River Trading's [`heracles-ql`](https://github.com/hudson-trading/heracles-ql), `stabilize.alerts` replaces fragile string alert configs with a typed Python AST that compiles directly into `State` DAG nodes:
+
+- `Metric("vix").rolling_avg(3)`, `.delta(k)`, `.abs()`, arithmetic (`+`, `-`, `*`, `/`), comparisons (`>`, `>=`, `<`, `<=`), and boolean combinators (`&`, `|`, `~`) build an immutable expression AST that renders canonical MetricsQL (`avg_over_time(vix[3]) > 24`) *and* compiles into shared incremental nodes.
+- `AlertRule.compile(state, signals, tick_clock)` attaches a deterministic stateful hysteresis tracker (`for_cycles`): `OK -> PENDING -> FIRING -> OK`, counting transitions and consecutive firing streaks.
+- `compile_meta_alerts(state, rule_nodes)` creates a downstream incremental node observing the compiled alert rules themselves, surfacing `flapping` (high state transitions) and `sustained_storm` (long uninterrupted firing streaks) meta-alerts automatically.
+
+---
+
+## 9. Deterministic Structured Concurrency (`corral`)
+
+Inspired by Hudson River Trading's [`corral`](https://github.com/hudson-trading/corral) (structured concurrency for C++20), `stabilize.corral` runs cooperative Python coroutines directly atop `TimingWheel` virtual ticks:
+
+- `Scheduler.run()` drives tasks strictly by advancing `TimingWheel` to `next_alarm_tick()` — zero wall-clock sleeps, 100% reproducible microsecond/millisecond timings in unit tests and simulations.
+- Structured combinators (`all_of`, `any_of`, `most_of`) enforce strict parent-child task trees (`TaskSpan`): when `any_of` settles on a winning branch (or `all_of` hits an exception), all remaining live sibling subtrees are cancelled immediately via `CancelledError` and their pending timing wheel alarms are removed in $O(1)$, guaranteeing zero leaked tasks.
+
+---
+
+## 10. Multi-Format Profiling & Hardware Waveforms (`trace`)
+
+Extending Jane Street's `magic-trace` flight-recorder model with Hudson River Trading's [`chronon`](https://github.com/hudson-trading/chronon) and [`wavetools`](https://github.com/hudson-trading/wavetools) workflows:
+
+- **Speedscope JSON (`export_speedscope`)**: encodes stabilization cycles and individual height-ordered node evaluations into Speedscope's `evented` profile schema (`O`/`C` frame events) with microsecond precision.
+- **IEEE 1364 VCD Waveform (`export_vcd`)**: maps cycle numbers, total recomputed/cutoff counters, and per-node 2-bit evaluation pulses (`changed` / `cutoff` / `idle`) onto standard VCD signals viewable in GTKWave or `wavetools`.
+

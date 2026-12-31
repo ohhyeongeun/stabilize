@@ -9,7 +9,10 @@ let currentThemeMode = localStorage.getItem("stabilize_theme") || "auto";
 
 let portfolioState = null;
 let orderbookState = null;
+let l3State = null;
 let wheelState = null;
+let alertsState = null;
+let corralState = null;
 let diffState = null;
 let benchState = null;
 let selectedCycleIdx = 0;
@@ -90,8 +93,12 @@ function updateExportLinks() {
   const q = sessionId ? `?session=${encodeURIComponent(sessionId)}` : "";
   const dotLink = document.getElementById("export-dot-link");
   const perfLink = document.getElementById("export-perfetto-link");
+  const ssLink = document.getElementById("export-speedscope-link");
+  const vcdLink = document.getElementById("export-vcd-link");
   if (dotLink) dotLink.href = `/api/portfolio/export/dot${q}`;
   if (perfLink) perfLink.href = `/api/portfolio/export/perfetto${q}`;
+  if (ssLink) ssLink.href = `/api/portfolio/export/speedscope${q}`;
+  if (vcdLink) vcdLink.href = `/api/portfolio/export/vcd${q}`;
 }
 
 /* ---------------- Language Switcher ---------------- */
@@ -134,7 +141,10 @@ function applyLanguage(lang) {
   // Live re-render of all loaded dynamic views without losing session state
   if (portfolioState) renderPortfolio(portfolioState, { keepCycle: true });
   if (orderbookState) renderOrderBook(orderbookState);
+  if (l3State) renderL3Book(l3State);
   if (wheelState) renderWheel(wheelState);
+  if (alertsState) renderAlerts(alertsState);
+  if (corralState) renderCorral(corralState);
   if (diffState) renderDiffResult(diffState);
   if (benchState) renderBenchResult(benchState);
 }
@@ -176,6 +186,7 @@ function initThemeToggle() {
     localStorage.setItem("stabilize_theme", next);
     applyTheme(next);
     if (portfolioState) renderPortfolio(portfolioState, { keepCycle: true });
+    if (corralState) renderCorral(corralState);
   });
 }
 
@@ -574,6 +585,118 @@ function initOrderBookTab() {
   });
 }
 
+/* ---------------- Tab 2b: Level-3 BookBuilder (FIFO) ---------------- */
+
+function renderL3Book(data) {
+  l3State = data;
+  const kpis = [
+    [t("l3.kpiOrders"), String(data.order_count), "accent-cobalt"],
+    [
+      t("l3.kpiBbo"),
+      `$${data.best_bid.toFixed(2)} (${data.best_bid_qty.toFixed(0)}) / $${data.best_ask.toFixed(2)} (${data.best_ask_qty.toFixed(0)})`,
+      "",
+    ],
+    [t("l3.kpiSpread"), `$${data.spread.toFixed(2)}`, ""],
+    [
+      t("l3.kpiImb"),
+      `${data.imbalance >= 0 ? "+" : ""}${data.imbalance.toFixed(4)}`,
+      data.imbalance >= 0 ? "accent-emerald" : "accent-crimson",
+    ],
+  ];
+  document.getElementById("l3-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+
+  document.getElementById("l3-note").textContent = formatServerNote(data);
+
+  const tbody = document.getElementById("l3-orders-body");
+  if (!data.orders.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">${escapeHtml(t("l3.noOrders"))}</td></tr>`;
+  } else {
+    tbody.innerHTML = data.orders
+      .map(
+        (o) =>
+          `<tr>` +
+          `<td class="mono">#${o.order_id}</td>` +
+          `<td><span class="badge ${o.side === "bid" ? "badge-ok" : "badge-firing"}">${escapeHtml(t(`side.${o.side}`))}</span></td>` +
+          `<td class="mono">$${o.price.toFixed(2)}</td>` +
+          `<td class="mono">${o.qty.toFixed(0)}</td>` +
+          `<td><div class="inline-actions">` +
+          `<button type="button" class="btn-mini" data-l3-op="execute" data-oid="${o.order_id}">${escapeHtml(t("l3.btnFill"))}</button>` +
+          `<button type="button" class="btn-mini" data-l3-op="shrink" data-oid="${o.order_id}" data-qty="${o.qty}">${escapeHtml(t("l3.btnShrink"))}</button>` +
+          `<button type="button" class="btn-mini" data-l3-op="grow" data-oid="${o.order_id}" data-qty="${o.qty}">${escapeHtml(t("l3.btnGrow"))}</button>` +
+          `<button type="button" class="btn-danger-sm" data-l3-op="delete" data-oid="${o.order_id}">${escapeHtml(t("l3.btnCancel"))}</button>` +
+          `</div></td></tr>`
+      )
+      .join("");
+
+    tbody.querySelectorAll("[data-l3-op]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const op = btn.getAttribute("data-l3-op");
+        const oid = Number(btn.getAttribute("data-oid"));
+        const curQty = Number(btn.getAttribute("data-qty") || 0);
+        let payload;
+        if (op === "execute") {
+          payload = { action: "execute", order_id: oid, fill_qty: 50 };
+        } else if (op === "shrink") {
+          payload = { action: "modify", order_id: oid, qty: Math.max(0, curQty - 20) };
+        } else if (op === "grow") {
+          payload = { action: "modify", order_id: oid, qty: curQty + 20 };
+        } else {
+          payload = { action: "delete", order_id: oid };
+        }
+        const next = await apiFetch("/api/l3book", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        renderL3Book(next);
+        announce(formatServerNote(next));
+      });
+    });
+  }
+
+  const tapeEl = document.getElementById("l3-tape");
+  tapeEl.innerHTML = data.events
+    .map(
+      (ev) =>
+        `<div class="fired-row">[#${ev.seq}] ${escapeHtml(ev.kind)} #${ev.order_id} ${escapeHtml(t(`side.${ev.side}`))} ${ev.qty.toFixed(0)} @ $${ev.price.toFixed(2)} (rem=${ev.remaining_qty.toFixed(0)})</div>`
+    )
+    .join("");
+}
+
+function initL3BookTab() {
+  document.getElementById("l3-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const payload = {
+      action: "add",
+      side: document.getElementById("l3-side").value,
+      price: Number(document.getElementById("l3-price").value),
+      qty: Number(document.getElementById("l3-qty").value),
+    };
+    const data = await apiFetch("/api/l3book", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    renderL3Book(data);
+    announce(formatServerNote(data));
+  });
+
+  document.querySelectorAll("[data-l3-action]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.getAttribute("data-l3-action");
+      const data = await apiFetch("/api/l3book", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      renderL3Book(data);
+      announce(formatServerNote(data));
+    });
+  });
+}
+
 /* ---------------- Tab 3: Hierarchical Timing Wheel ---------------- */
 
 function renderWheel(data) {
@@ -681,7 +804,270 @@ function initWheelTab() {
   });
 }
 
-/* ---------------- Tab 4: Patience Diff ---------------- */
+/* ---------------- Tab 4: Alert DSL & Meta-Alerts ---------------- */
+
+function renderAlerts(data) {
+  alertsState = data;
+  const sum = data.summary;
+  const kpis = [
+    [t("alerts.kpiFiring"), String(sum.firing), sum.firing > 0 ? "accent-crimson" : ""],
+    [t("alerts.kpiPending"), String(sum.pending), sum.pending > 0 ? "accent-amber" : ""],
+    [t("alerts.kpiOk"), String(sum.ok), "accent-emerald"],
+    [t("alerts.kpiMeta"), String(sum.meta_count), sum.meta_count > 0 ? "accent-amber" : ""],
+  ];
+  document.getElementById("alerts-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+
+  document.getElementById("alerts-note").textContent = formatServerNote(data);
+
+  document.getElementById("al-delta").value = String(data.signals.net_delta);
+  document.getElementById("al-vix").value = String(data.signals.vix);
+  document.getElementById("al-spread").value = String(data.signals.spread);
+  document.getElementById("al-latency").value = String(data.signals.latency_ms);
+  document.getElementById("al-limit").value = String(data.config.delta_limit);
+  document.getElementById("al-for").value = String(data.config.for_cycles);
+
+  const tbody = document.getElementById("alerts-rules-body");
+  tbody.innerHTML = data.rules
+    .map((r) => {
+      const badgeCls =
+        r.status === "firing"
+          ? "badge-firing"
+          : r.status === "pending"
+            ? "badge-pending"
+            : "badge-ok";
+      return (
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(r.name)}<br><span class="muted">${escapeHtml(r.severity)}</span></th>` +
+        `<td class="mono">${escapeHtml(r.expr)}</td>` +
+        `<td><span class="badge ${badgeCls}">${escapeHtml(t(`alerts.status.${r.status}`))}</span></td>` +
+        `<td class="mono">${r.consecutive}/${r.for_cycles} · ${r.transitions}x</td>` +
+        `</tr>`
+      );
+    })
+    .join("");
+
+  const metaEl = document.getElementById("alerts-meta-list");
+  if (!data.meta_alerts.length) {
+    metaEl.innerHTML = `<div class="status-note">${escapeHtml(t("alerts.metaHealthy"))}</div>`;
+  } else {
+    metaEl.innerHTML = data.meta_alerts
+      .map((m) => {
+        const isStorm = m.kind === "sustained_storm";
+        return (
+          `<div class="meta-card ${isStorm ? "meta-storm" : ""}">` +
+          `<span class="badge ${isStorm ? "badge-firing" : "badge-pending"}">${escapeHtml(t(`alerts.metaKind.${m.kind}`))}</span> ` +
+          `<strong class="mono">${escapeHtml(m.rule_name)}</strong> — ${escapeHtml(m.detail)}` +
+          `</div>`
+        );
+      })
+      .join("");
+  }
+}
+
+function initAlertsTab() {
+  document.getElementById("alerts-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const payload = {
+      action: "evaluate",
+      net_delta: Number(document.getElementById("al-delta").value),
+      vix: Number(document.getElementById("al-vix").value),
+      spread: Number(document.getElementById("al-spread").value),
+      latency_ms: Number(document.getElementById("al-latency").value),
+    };
+    const data = await apiFetch("/api/alerts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    renderAlerts(data);
+    announce(formatServerNote(data));
+  });
+
+  document.getElementById("alerts-recompile-btn").addEventListener("click", async () => {
+    const payload = {
+      action: "recompile",
+      delta_limit: Number(document.getElementById("al-limit").value),
+      for_cycles: Number(document.getElementById("al-for").value),
+    };
+    const data = await apiFetch("/api/alerts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    renderAlerts(data);
+    announce(formatServerNote(data));
+  });
+
+  document.querySelectorAll("[data-alerts-action]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.getAttribute("data-alerts-action");
+      const data = await apiFetch("/api/alerts", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      renderAlerts(data);
+      announce(formatServerNote(data));
+    });
+  });
+}
+
+/* ---------------- Tab 5: Structured Concurrency (Corral) ---------------- */
+
+const CORRAL_PRESETS = {
+  primary: { primary_latency: 60, backup_stagger: 100, backup_latency: 55, timeout: 250, primary_fails: false },
+  backup: { primary_latency: 180, backup_stagger: 100, backup_latency: 55, timeout: 250, primary_fails: false },
+  fail: { primary_latency: 70, backup_stagger: 100, backup_latency: 55, timeout: 250, primary_fails: true },
+  timeout: { primary_latency: 400, backup_stagger: 200, backup_latency: 220, timeout: 150, primary_fails: false },
+};
+
+function renderCorral(data) {
+  corralState = data;
+  const winnerLabel = t(`corral.winner.${data.winner}`);
+  const kpis = [
+    [
+      t("corral.kpiWinner"),
+      winnerLabel,
+      data.winner === "timeout" ? "accent-crimson" : "accent-emerald",
+    ],
+    [t("corral.kpiElapsed"), `${data.elapsed_ms} ms`, "accent-cobalt"],
+    [t("corral.kpiCancelled"), String(data.cancelled_tasks), "accent-amber"],
+    [t("corral.kpiLeaked"), String(data.leaked_tasks), "accent-emerald"],
+  ];
+  document.getElementById("corral-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+
+  // SVG Gantt Timeline
+  const svg = document.getElementById("corral-svg");
+  const spans = data.spans || [];
+  const maxTick = Math.max(10, data.elapsed_ms, ...spans.map((s) => s.end_ms));
+  const leftCol = 165;
+  const rightPad = 24;
+  const chartW = 460;
+  const width = leftCol + chartW + rightPad;
+  const rowH = 38;
+  const topPad = 28;
+  const height = topPad + Math.max(1, spans.length) * rowH + 18;
+
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+
+  const cs = getComputedStyle(document.documentElement);
+  const text = cs.getPropertyValue("--text").trim() || "#0f172a";
+  const muted = cs.getPropertyValue("--muted").trim() || "#64748b";
+  const border = cs.getPropertyValue("--border").trim() || "#cbd5e1";
+  const cobalt = cs.getPropertyValue("--cobalt").trim() || "#1d4ed8";
+  const emerald = cs.getPropertyValue("--emerald").trim() || "#15803d";
+  const amber = cs.getPropertyValue("--amber").trim() || "#b45309";
+  const crimson = cs.getPropertyValue("--crimson").trim() || "#b91c1c";
+
+  const parts = [
+    `<title>${escapeHtml(`${winnerLabel} (${data.elapsed_ms} ms)`)}</title>`,
+  ];
+
+  // Vertical grid ticks (5 steps)
+  for (let i = 0; i <= 4; i++) {
+    const tickVal = Math.round((maxTick * i) / 4);
+    const x = leftCol + (chartW * i) / 4;
+    parts.push(
+      `<line x1="${x}" y1="${topPad - 6}" x2="${x}" y2="${height - 10}" stroke="${border}" stroke-dasharray="3,3" />` +
+        `<text x="${x}" y="16" text-anchor="middle" fill="${muted}" font-family="IBM Plex Mono, monospace" font-size="10">${tickVal}ms</text>`
+    );
+  }
+
+  spans.forEach((sp, idx) => {
+    const y = topPad + idx * rowH;
+    const isChild = sp.parent_id !== null;
+    const x1 = leftCol + (sp.start_ms / maxTick) * chartW;
+    const barW = Math.max(6, ((sp.end_ms - sp.start_ms) / maxTick) * chartW);
+    const color =
+      sp.status === "completed"
+        ? isChild
+          ? emerald
+          : cobalt
+        : sp.status === "cancelled"
+          ? amber
+          : crimson;
+    const prefix = isChild ? "└ " : "";
+    const labelText = `${prefix}${sp.name}`;
+    parts.push(
+      `<text x="8" y="${y + 20}" fill="${text}" font-family="IBM Plex Mono, monospace" font-size="11" font-weight="${isChild ? 500 : 700}">${escapeHtml(labelText)}</text>` +
+        `<rect x="${x1}" y="${y + 6}" width="${barW}" height="20" rx="4" fill="${color}" fill-opacity="0.86" />` +
+        `<text x="${Math.min(width - 6, x1 + barW + 5)}" y="${y + 20}" fill="${muted}" font-family="IBM Plex Mono, monospace" font-size="10">${sp.end_ms - sp.start_ms}ms</text>`
+    );
+  });
+  svg.innerHTML = parts.join("");
+
+  // Task spans table
+  const tbody = document.getElementById("corral-spans-body");
+  tbody.innerHTML = spans
+    .map((sp) => {
+      const badgeCls =
+        sp.status === "completed"
+          ? "badge-ok"
+          : sp.status === "cancelled"
+            ? "badge-cancelled"
+            : "badge-firing";
+      const indent = sp.parent_id !== null ? "└ " : "";
+      return (
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(indent + sp.name)}</th>` +
+        `<td class="mono">${sp.start_ms} → ${sp.end_ms} ms</td>` +
+        `<td><span class="badge ${badgeCls}">${escapeHtml(t(`corral.status.${sp.status}`))}</span></td>` +
+        `<td class="mono">${escapeHtml(sp.summary)}</td>` +
+        `</tr>`
+      );
+    })
+    .join("");
+}
+
+async function runCorralSimulation() {
+  const payload = {
+    primary_latency: Number(document.getElementById("co-primary").value),
+    backup_stagger: Number(document.getElementById("co-stagger").value),
+    backup_latency: Number(document.getElementById("co-backup").value),
+    timeout: Number(document.getElementById("co-timeout").value),
+    primary_fails: document.getElementById("co-fail").checked,
+  };
+  const data = await apiFetch("/api/corral/race", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  renderCorral(data);
+  return data;
+}
+
+function initCorralTab() {
+  document.getElementById("corral-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const data = await runCorralSimulation();
+    announce(`${t(`corral.winner.${data.winner}`)} (${data.elapsed_ms} ms)`);
+  });
+
+  document.querySelectorAll("[data-corral-preset]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const key = btn.getAttribute("data-corral-preset");
+      const preset = CORRAL_PRESETS[key];
+      if (!preset) return;
+      document.getElementById("co-primary").value = String(preset.primary_latency);
+      document.getElementById("co-stagger").value = String(preset.backup_stagger);
+      document.getElementById("co-backup").value = String(preset.backup_latency);
+      document.getElementById("co-timeout").value = String(preset.timeout);
+      document.getElementById("co-fail").checked = preset.primary_fails;
+      const data = await runCorralSimulation();
+      announce(`${t(`corral.winner.${data.winner}`)} (${data.elapsed_ms} ms)`);
+    });
+  });
+}
+
+/* ---------------- Tab 6: Patience Diff ---------------- */
 
 const DIFF_PRESETS = {
   code: {
@@ -848,21 +1234,31 @@ async function bootstrap() {
   initTabs();
   initPortfolioTab();
   initOrderBookTab();
+  initL3BookTab();
   initWheelTab();
+  initAlertsTab();
+  initCorralTab();
   initDiffTab();
   initBenchTab();
 
   try {
-    const [pData, bData, wData] = await Promise.all([
-      apiFetch("/api/portfolio"),
-      apiFetch("/api/orderbook"),
-      apiFetch("/api/wheel"),
-    ]);
+    // Establish session ID once so all tabs share the same server-side session
+    const pData = await apiFetch("/api/portfolio");
     renderPortfolio(pData);
-    renderOrderBook(bData);
-    renderWheel(wData);
-    await runPatdiff();
     updateExportLinks();
+
+    const [bData, l3Data, wData, alData] = await Promise.all([
+      apiFetch("/api/orderbook"),
+      apiFetch("/api/l3book"),
+      apiFetch("/api/wheel"),
+      apiFetch("/api/alerts"),
+    ]);
+    renderOrderBook(bData);
+    renderL3Book(l3Data);
+    renderWheel(wData);
+    renderAlerts(alData);
+
+    await Promise.all([runCorralSimulation(), runPatdiff()]);
   } catch (err) {
     document.getElementById("dag-note").textContent = t("dag.connectError", { msg: err.message });
   }

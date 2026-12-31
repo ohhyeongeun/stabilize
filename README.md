@@ -8,15 +8,17 @@
 
 **English** · [한국어](docs/README.ko.md) · [简体中文](docs/README.zh-CN.md)
 
-**Glitch-free self-adjusting computation for Python** — dynamic incremental DAGs, diff-propagating maps, hierarchical timing wheels, Patience Diff, expect-testing, and Perfetto/HTML stabilization traces.
+**Glitch-free self-adjusting computation for Python** — dynamic incremental DAGs, diff-propagating L2/L3 order books, hierarchical timing wheels, typed Python Alert DSL & Meta-Alerts, deterministic structured concurrency, Patience Diff, expect-testing, and Perfetto/Speedscope/VCD/HTML traces.
 
-Designed from the open-source engineering architecture of [Jane Street (`github.com/janestreet`)](https://github.com/janestreet) and engineered in pure, strictly typed Python 3.10+ with **zero runtime dependencies**.
+Designed from the open-source engineering architectures of [Jane Street (`github.com/janestreet`)](https://github.com/janestreet) and [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading), and engineered in pure, strictly typed Python 3.10+ with **zero runtime dependencies**.
 
 ---
 
-## Lineage from `github.com/janestreet`
+## Lineage from `github.com/janestreet` & `github.com/hudson-trading`
 
-Jane Street popularized a cohesive family of high-assurance systems and algorithmic libraries built around strict invariants, zero-glitch incremental propagation, and ultra-low-overhead observability. `stabilize` brings those core algorithms together into a single composable Python library:
+Jane Street and Hudson River Trading (HRT) open-sourced complementary high-assurance quantitative systems libraries built around strict topological invariants, zero-glitch incremental propagation, deterministic concurrency, typed observability, and low-overhead profiling. `stabilize` brings both lineages together in a single composable Python library:
+
+### Jane Street (`github.com/janestreet`)
 
 | `stabilize` Module | Jane Street Inspiration | Core Algorithmic Idea |
 |---|---|---|
@@ -25,6 +27,15 @@ Jane Street popularized a cohesive family of high-assurance systems and algorith
 | [`stabilize.timing_wheel`](src/stabilize/timing_wheel.py), [`clock`](src/stabilize/clock.py) | [`janestreet/core`](https://github.com/janestreet/core) (`Timing_wheel`) & `Incremental.Clock` | Multi-level cascading hierarchical timing wheel ($O(1)$ amortized alarm add/cancel/fire) driving a deterministic incremental virtual `Clock` (`at`, `after`, `at_intervals`, `step_function`, `snapshot`). |
 | [`stabilize.trace`](src/stabilize/trace.py) | [`janestreet/magic-trace`](https://github.com/janestreet/magic-trace) & `Incremental.save_dot` | Flight-recorder ring-buffer `Tracer` emitting Perfetto/Chrome Trace Event JSON (`ui.perfetto.dev`), Graphviz DOT, and a zero-dependency interactive HTML DAG & cycle scrubber. |
 | [`stabilize.patdiff`](src/stabilize/patdiff.py), [`expect`](src/stabilize/expect.py) | [`janestreet/patdiff`](https://github.com/janestreet/patdiff) & [`janestreet/ppx_expect`](https://github.com/janestreet/ppx_expect) | Genuine Patience Diff (unique-line Patience Sorting LIS anchors + recursive alignment + word-level refinement) powering crisp diffs and `ExpectBuffer` / `.corrected` snapshot verification. |
+
+### Hudson River Trading (`github.com/hudson-trading`)
+
+| `stabilize` Module | Hudson River Trading Inspiration | Core Algorithmic Idea |
+|---|---|---|
+| [`stabilize.bookbuilder`](src/stabilize/bookbuilder.py) | [`hudson-trading/wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop) | Level-3 order-by-order exchange `L3BookBuilder` (`ADD` / `MODIFY` / `EXECUTE` / `DELETE`) with $O(1)$ order lookup, strict FIFO price-time queues (shrink keeps priority, grow moves to back), synced live into `IncrMap` depth and imbalance. |
+| [`stabilize.alerts`](src/stabilize/alerts.py) | [`hudson-trading/heracles-ql`](https://github.com/hudson-trading/heracles-ql) | Typed Python Alerting DSL (`Metric`, `abs()`, `rolling_avg()`, `delta()`, `&`/`|`/`~`) rendering MetricsQL expressions and compiling directly into `State` DAG nodes with `for_cycles` hysteresis + `compile_meta_alerts` detecting flapping & alert storms. |
+| [`stabilize.corral`](src/stabilize/corral.py) | [`hudson-trading/corral`](https://github.com/hudson-trading/corral) | Deterministic structured concurrency (`Scheduler`, `sleep_for`, `all_of`, `any_of`, `most_of`) running on `TimingWheel` virtual ticks with zero wall-clock sleeps and automatic sibling cancellation (zero leaked tasks). |
+| [`stabilize.trace`](src/stabilize/trace.py) (`export_speedscope`, `export_vcd`) | [`hudson-trading/chronon`](https://github.com/hudson-trading/chronon) & [`hudson-trading/wavetools`](https://github.com/hudson-trading/wavetools) | Multi-format trace export to Speedscope JSON (`speedscope.app`) and IEEE 1364 `.vcd` hardware waveforms viewable in GTKWave / `wavetools`. |
 
 ---
 
@@ -230,7 +241,7 @@ Try the live interactive web workbench directly in your browser (running the liv
 Or launch the exact same zero-dependency web workbench locally:
 
 ```bash
-# Start the interactive web workbench (DAG & Portfolio Risk, L2 Order Book, Timing Wheel, Patience Diff, Benchmarks)
+# Start the 7-tab interactive web workbench (DAG, L2/L3 Order Book, Timing Wheel, Alert DSL, Corral Concurrency, Patience Diff, Benchmarks)
 stabilize serve --port 8080
 
 # Run the full benchmark suite (add --json for machine-readable output)
@@ -239,8 +250,8 @@ stabilize bench
 # Run the live multi-asset Black-Scholes Greeks + bind regime + Patience Diff demo
 stabilize demo
 
-# Export interactive HTML DAG inspector, Perfetto trace JSON, and Graphviz DOT
-stabilize trace --html report.html --chrome trace.json --dot dag.dot
+# Export interactive HTML DAG inspector, Perfetto JSON, Speedscope JSON, VCD waveform, and Graphviz DOT
+stabilize trace --html report.html --chrome trace.json --speedscope trace.speedscope.json --vcd trace.vcd --dot dag.dot
 
 # Compute a Patience Diff between two text files
 stabilize diff old.txt new.txt --color
@@ -260,8 +271,8 @@ Runnable standalone examples live in [`examples/`](examples/):
 
 ```bash
 pytest -v
-mypy --strict src tests examples
-ruff check src tests examples
+mypy --strict src tests examples main.py
+ruff check src tests examples main.py
 ```
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md) for a deep dive into the internal data structures and invariants, and [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidelines.
@@ -270,7 +281,7 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for a deep dive into the internal data 
 
 ## Acknowledgments
 
-Inspired by the open-source engineering of [Jane Street](https://github.com/janestreet) — in particular `incremental`, `incr_map`, `core` (`Timing_wheel`), `magic-trace`, `patdiff`, and `ppx_expect`. `stabilize` is an independent clean-room Python implementation and is not affiliated with or endorsed by Jane Street.
+Inspired by the open-source engineering of [Jane Street](https://github.com/janestreet) (`incremental`, `incr_map`, `core`, `magic-trace`, `patdiff`, `ppx_expect`) and [Hudson River Trading](https://github.com/hudson-trading) (`wwhrt-bookbuilder-workshop`, `heracles-ql`, `corral`, `chronon`, `wavetools`). `stabilize` is an independent clean-room Python implementation and is not affiliated with or endorsed by Jane Street or Hudson River Trading.
 
 ## License
 

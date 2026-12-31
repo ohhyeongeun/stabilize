@@ -225,6 +225,135 @@ class Tracer:
             },
         }
 
+    def to_speedscope(self) -> dict[str, Any]:
+        """Serialize recorded cycles to Speedscope evented profile JSON (HRT ``chronon`` style)."""
+        origin = self._origin_ns or 0
+        frame_index: dict[str, int] = {}
+        frames: list[dict[str, Any]] = []
+
+        def _frame(name: str) -> int:
+            idx = frame_index.get(name)
+            if idx is None:
+                idx = len(frames)
+                frame_index[name] = idx
+                frames.append({"name": name})
+            return idx
+
+        events: list[dict[str, Any]] = []
+        end_ns = origin
+        for cycle in self._cycles:
+            c_start = max(0, cycle.start_ns - origin)
+            c_end = max(c_start + 1, cycle.end_ns - origin)
+            end_ns = max(end_ns, cycle.end_ns)
+            c_frame = _frame(f"stabilize #{cycle.stabilization_num}")
+            events.append({"type": "O", "frame": c_frame, "at": c_start})
+            for ev in cycle.events:
+                e_start = max(c_start, ev.start_ns - origin)
+                e_end = max(e_start + 1, ev.end_ns - origin)
+                n_frame = _frame(f"[h={ev.height}] {ev.label} ({ev.kind}:{ev.outcome})")
+                events.append({"type": "O", "frame": n_frame, "at": e_start})
+                events.append({"type": "C", "frame": n_frame, "at": e_end})
+            events.append({"type": "C", "frame": c_frame, "at": c_end})
+
+        return {
+            "$schema": "https://www.speedscope.app/file-format-schema.json",
+            "version": "0.0.1",
+            "exporter": "stabilize",
+            "name": "stabilize DAG profile",
+            "shared": {"frames": frames},
+            "profiles": [
+                {
+                    "type": "evented",
+                    "name": "Stabilization Timeline",
+                    "unit": "nanoseconds",
+                    "startValue": 0,
+                    "endValue": max(1, end_ns - origin),
+                    "events": events,
+                }
+            ],
+        }
+
+
+def _vcd_ident(index: int) -> str:
+    """Encode an integer signal index into printable ASCII VCD identifier tokens (ASCII 33..126)."""
+    chars: list[str] = []
+    n = index
+    while True:
+        chars.append(chr(33 + (n % 94)))
+        n //= 94
+        if n == 0:
+            break
+        n -= 1
+    return "".join(reversed(chars))
+
+
+def _vcd_safe_name(label: str) -> str:
+    cleaned = "".join(ch if (ch.isalnum() or ch == "_") else "_" for ch in label)
+    return cleaned or "sig"
+
+
+def export_speedscope(tracer: Tracer, path: Path | str | None = None) -> str:
+    """Export ``tracer`` to Speedscope JSON (viewable at https://www.speedscope.app)."""
+    payload = json.dumps(tracer.to_speedscope(), indent=2)
+    if path is not None:
+        Path(path).write_text(payload, encoding="utf-8")
+    return payload
+
+
+def export_vcd(tracer: Tracer, path: Path | str | None = None) -> str:
+    """Export stabilization node activity as an IEEE 1364 VCD waveform (HRT ``wavetools``/GTKWave).
+
+    Each DAG node is encoded as a 2-bit wire per stabilization cycle:
+    - ``00``: idle (untouched in cycle)
+    - ``01``: recomputed and pruned by Cutoff
+    - ``10``: recomputed and changed (propagated downstream)
+    """
+    node_meta: dict[int, tuple[str, int]] = {}
+    for cycle in tracer.cycles:
+        for ev in cycle.events:
+            if ev.node_id not in node_meta:
+                node_meta[ev.node_id] = (ev.label, ev.height)
+
+    ordered_ids = sorted(node_meta, key=lambda nid: (node_meta[nid][1], nid))
+    sym_map = {nid: _vcd_ident(i) for i, nid in enumerate(ordered_ids)}
+
+    lines: list[str] = [
+        "$version stabilize VCD waveform exporter $end",
+        "$timescale 1us $end",
+        "$scope module stabilize_dag $end",
+        "$var integer 32 ! cycle_num $end",
+    ]
+    for i, nid in enumerate(ordered_ids):
+        lbl, h = node_meta[nid]
+        sym = _vcd_ident(i + 1)
+        sym_map[nid] = sym
+        lines.append(f"$var wire 2 {sym} h{h}_{_vcd_safe_name(lbl)}_{nid} $end")
+    lines.extend(["$upscope $end", "$enddefinitions $end", "#0", "$dumpvars", "b0 !"])
+    for nid in ordered_ids:
+        lines.append(f"b00 {sym_map[nid]}")
+    lines.append("$end")
+
+    for idx, cycle in enumerate(tracer.cycles, start=1):
+        t_start = idx * 10
+        t_end = t_start + 5
+        lines.append(f"#{t_start}")
+        lines.append(f"b{cycle.stabilization_num:b} !")
+        cycle_states: dict[int, str] = {}
+        for ev in cycle.events:
+            cycle_states[ev.node_id] = "10" if ev.outcome == "changed" else "01"
+        for nid in ordered_ids:
+            bits = cycle_states.get(nid, "00")
+            if bits != "00":
+                lines.append(f"b{bits} {sym_map[nid]}")
+        lines.append(f"#{t_end}")
+        for nid in cycle_states:
+            lines.append(f"b00 {sym_map[nid]}")
+
+    vcd = "\n".join(lines) + "\n"
+    if path is not None:
+        Path(path).write_text(vcd, encoding="utf-8")
+    return vcd
+
 
 def export_chrome_trace(tracer: Tracer, path: Path | str | None = None) -> str:
     """Export ``tracer`` to Chrome / Perfetto JSON (optionally writing to ``path``)."""
@@ -572,4 +701,6 @@ __all__ = [
     "export_chrome_trace",
     "export_dot",
     "export_html_report",
+    "export_speedscope",
+    "export_vcd",
 ]

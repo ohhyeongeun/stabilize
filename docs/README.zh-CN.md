@@ -8,27 +8,31 @@
 
 [English](../README.md) · [한국어](README.ko.md) · **简体中文**
 
-**面向 Python 的无毛刺自适应增量计算 (Self-Adjusting Computation) 引擎** — 提供动态增量 DAG、增量差分映射 (`IncrMap`)、分层时间轮 (`TimingWheel`)、Patience Diff、快照期望测试、Perfetto/HTML 性能追踪与交互式 Web 工作台。
+**面向 Python 的无毛刺自适应增量计算 (Self-Adjusting Computation) 引擎** — 提供动态增量 DAG、增量差分 L2/L3 订单簿 (`IncrMap` / `L3BookBuilder`)、分层时间轮 (`TimingWheel`)、类型安全 Python 告警 DSL 与元告警、确定性结构化并发 (`corral`)、Patience Diff、快照期望测试、Perfetto/Speedscope/VCD/HTML 性能追踪与 7 标签交互式 Web 工作台。
 
-灵感源自 [Jane Street (`github.com/janestreet`)](https://github.com/janestreet) 的开源工程体系，采用纯 Python 3.10+ 严格类型实现，**零第三方运行时依赖**。
+融合 [Jane Street (`github.com/janestreet`)](https://github.com/janestreet) 与 [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading) 的开源工程体系，采用纯 Python 3.10+ 严格类型实现，**零第三方运行时依赖**。
 
 ---
 
 ## 在线交互式 Web 工作台
 
-可直接在浏览器中体验由真实 Python `stabilize` 引擎驱动的 5 大交互式模块（支持 English / 한국어 / 简体中文 实时切换）：
+可直接在浏览器中体验由真实 Python `stabilize` 引擎驱动的 7 大交互式模块（支持 English / 한국어 / 简体中文 实时切换）：
 
 - **在线地址：** https://stabilize-workbench-4t5wmjiylq-de.a.run.app/?lang=zh
 
-1. **DAG 与期权组合风险**：实时 Black-Scholes 期权 Greeks DAG、容差 `Cutoff` 剪枝、动态 `bind` 状态切换与无幻影安全除法测试、按高度分层的交互式 SVG 拓扑图、Graphviz DOT / Perfetto JSON 导出
-2. **L2 订单簿 (`IncrMap`)**：$O(|\Delta|)$ 盘口报价更新、近端区间 `subrange` 与 `unordered_fold` 失衡度增量聚合
+1. **DAG 与期权组合风险**：实时 Black-Scholes 期权 Greeks DAG、容差 `Cutoff` 剪枝、动态 `bind` 状态切换与无幻影安全除法测试、按高度分层的交互式 SVG 拓扑图、Graphviz DOT / Perfetto / Speedscope JSON / VCD 波形导出
+2. **L2 / L3 订单簿 (`IncrMap` + `L3BookBuilder`)**：$O(|\Delta|)$ 盘口报价更新、近端区间 `subrange` 与逐笔委托 FIFO 优先队列 (`ADD`/`MODIFY`/`EXECUTE`/`DELETE`) 实时同步
 3. **分层时间轮与虚拟时钟**：多级时间轮槽位占用可视化、$O(1)$ 定时器注册/取消与按序触发日志
-4. **Patience Diff 对比器**：唯一行 LIS 锚点对齐及词级精细高亮对比
-5. **实时性能基准**：在服务端实时对比增量稳定化与全量重算的真实加速倍率
+4. **告警 DSL 与元告警**：类型安全 Python 告警表达式编译为 MetricsQL 与增量 DAG（支持 `for_cycles` 迟滞），并通过元告警自动发现规则抖动与持续告警风暴
+5. **结构化并发 (`Corral`)**：基于 `TimingWheel` 虚拟时钟的 `any_of` 网关连接竞态、自动取消兄弟任务（零任务泄漏）与实时 SVG 甘特时间轴
+6. **Patience Diff 对比器**：唯一行 LIS 锚点对齐及词级精细高亮对比
+7. **实时性能基准**：在服务端实时对比增量稳定化与全量重算的真实加速倍率
 
 ---
 
-## 源自 `github.com/janestreet` 的核心设计
+## 源自 `github.com/janestreet` 与 `github.com/hudson-trading` 的核心设计
+
+### Jane Street (`github.com/janestreet`)
 
 | `stabilize` 模块 | Jane Street 对应项目 | 核心算法特性 |
 |---|---|---|
@@ -37,6 +41,15 @@
 | [`timing_wheel.py`](../src/stabilize/timing_wheel.py), [`clock.py`](../src/stabilize/clock.py) | [`janestreet/core`](https://github.com/janestreet/core) (`Timing_wheel`) | 多级级联时间轮（均摊 $O(1)$）及确定性虚拟时钟 (`at`、`after`、`at_intervals`、`step_function`、`snapshot`) |
 | [`trace.py`](../src/stabilize/trace.py) | [`janestreet/magic-trace`](https://github.com/janestreet/magic-trace) | 环形缓冲飞行记录器 `Tracer`、Perfetto/Chrome Trace JSON、Graphviz DOT 与零依赖交互式 HTML DAG 检查器 |
 | [`patdiff.py`](../src/stabilize/patdiff.py), [`expect.py`](../src/stabilize/expect.py) | [`janestreet/patdiff`](https://github.com/janestreet/patdiff) & [`ppx_expect`](https://github.com/janestreet/ppx_expect) | 唯一行 Patience Sorting LIS 锚点对齐、词级细化及 `.corrected` 期望快照测试 |
+
+### Hudson River Trading (`github.com/hudson-trading`)
+
+| `stabilize` 模块 | Hudson River Trading 对应项目 | 核心算法特性 |
+|---|---|---|
+| [`bookbuilder.py`](../src/stabilize/bookbuilder.py) | [`hudson-trading/wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop) | 逐笔委托 Level-3 `L3BookBuilder` (`ADD`/`MODIFY`/`EXECUTE`/`DELETE`)、$O(1)$ 委托索引、价格时间 FIFO 优先队列（减量保优先、加量移队尾）并实时同步至 `IncrMap` |
+| [`alerts.py`](../src/stabilize/alerts.py) | [`hudson-trading/heracles-ql`](https://github.com/hudson-trading/heracles-ql) | 类型安全 Python 告警 DSL (`Metric`、`abs`、`rolling_avg`、`delta`)、MetricsQL 表达式渲染、`for_cycles` 迟滞编译至 DAG 以及元告警抖动/风暴检测 |
+| [`corral.py`](../src/stabilize/corral.py) | [`hudson-trading/corral`](https://github.com/hudson-trading/corral) | 基于 `TimingWheel` 虚拟时钟的确定性结构化并发 (`Scheduler`、`sleep_for`、`all_of`、`any_of`、`most_of`)，自动取消兄弟任务、零泄漏 |
+| [`trace.py`](../src/stabilize/trace.py) (`export_speedscope`, `export_vcd`) | [`hudson-trading/chronon`](https://github.com/hudson-trading/chronon) & [`wavetools`](https://github.com/hudson-trading/wavetools) | 导出 Speedscope JSON (`speedscope.app`) 及兼容 GTKWave / `wavetools` 的 IEEE 1364 `.vcd` 硬件波形 |
 
 ---
 
@@ -108,8 +121,8 @@ stabilize bench
 # 运行多资产期权风险实时演示
 stabilize demo
 
-# 导出 Graphviz DOT、Perfetto Trace JSON 与交互式 HTML 报告
-stabilize trace --html report.html --chrome trace.json --dot dag.dot
+# 导出 Graphviz DOT、Perfetto JSON、Speedscope JSON、VCD 波形与交互式 HTML 报告
+stabilize trace --html report.html --chrome trace.json --speedscope trace.speedscope.json --vcd trace.vcd --dot dag.dot
 
 # 对比两个文件的 Patience Diff
 stabilize diff old.txt new.txt --color

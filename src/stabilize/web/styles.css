@@ -1014,6 +1014,91 @@ input[type="range"] {
   border-radius: 999px;
 }
 
+/* Alert DSL, Meta-Alerts, L3 BookBuilder & Corral Timeline */
+
+.badge-ok {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+}
+
+.badge-pending {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.badge-firing {
+  background: var(--crimson-soft);
+  color: var(--crimson);
+}
+
+.badge-cancelled {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meta-card {
+  padding: 10px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--amber-soft);
+  font-size: 0.83rem;
+}
+
+.meta-card.meta-storm {
+  background: var(--crimson-soft);
+}
+
+.inline-actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.btn-mini {
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 3px 7px;
+  min-block-size: 26px;
+  font-size: 0.74rem;
+  border-radius: 5px;
+}
+
+.btn-mini:hover {
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.checkbox-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.corral-viewport {
+  width: 100%;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+}
+
 /* Footer */
 
 .site-footer {

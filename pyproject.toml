@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "stabilize"
-version = "0.1.0"
-description = "Glitch-free self-adjusting computation for Python: incremental DAGs, diff-propagating maps, hierarchical timing wheels, Patience Diff, and Perfetto stabilization traces — inspired by Jane Street's open-source ecosystem."
+version = "0.2.0"
+description = "Glitch-free self-adjusting computation for Python: incremental DAGs, L2/L3 order books, Alert DSL with meta-alerts, structured concurrency on timing wheels, Patience Diff, and Perfetto/Speedscope/VCD traces — inspired by Jane Street & Hudson River Trading."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -19,7 +19,10 @@ keywords = [
     "dag",
     "timing-wheel",
     "patience-diff",
+    "structured-concurrency",
+    "order-book",
     "jane-street",
+    "hudson-river-trading",
     "quantitative-finance",
     "dataflow",
 ]

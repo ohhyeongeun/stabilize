@@ -28,7 +28,14 @@ from stabilize.engine import Incr, State, Var
 from stabilize.incr_map import MapVar
 from stabilize.patdiff import format_patdiff
 from stabilize.timing_wheel import TimingWheel
-from stabilize.trace import Tracer, export_chrome_trace, export_dot, export_html_report
+from stabilize.trace import (
+    Tracer,
+    export_chrome_trace,
+    export_dot,
+    export_html_report,
+    export_speedscope,
+    export_vcd,
+)
 
 # ---------------------------------------------------------------------------
 # Quantitative Helpers (Black-Scholes Pricing & Greeks, zero dependencies)
@@ -522,16 +529,28 @@ def _cmd_demo(_args: argparse.Namespace) -> int:
 
 def _cmd_trace(args: argparse.Namespace) -> int:
     state, tracer, _ = build_demo_engine()
+    wrote_any = False
     if args.html:
         export_html_report(state, tracer, path=args.html)
         print(f"Wrote interactive HTML DAG inspector -> {args.html}")
+        wrote_any = True
     if args.chrome:
         export_chrome_trace(tracer, path=args.chrome)
         print(f"Wrote Perfetto/Chrome Trace JSON    -> {args.chrome}")
+        wrote_any = True
+    if args.speedscope:
+        export_speedscope(tracer, path=args.speedscope)
+        print(f"Wrote Speedscope profile JSON       -> {args.speedscope}")
+        wrote_any = True
+    if args.vcd:
+        export_vcd(tracer, path=args.vcd)
+        print(f"Wrote IEEE 1364 VCD waveform        -> {args.vcd}")
+        wrote_any = True
     if args.dot:
         export_dot(state, path=args.dot)
         print(f"Wrote Graphviz DOT graph            -> {args.dot}")
-    if not (args.html or args.chrome or args.dot):
+        wrote_any = True
+    if not wrote_any:
         print(export_dot(state))
     return 0
 
@@ -563,7 +582,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="stabilize",
-        description="Glitch-free self-adjusting computation toolkit inspired by Jane Street.",
+        description="Glitch-free self-adjusting computation toolkit.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -579,9 +598,15 @@ def main(argv: list[str] | None = None) -> int:
     p_demo = sub.add_parser("demo", help="Run streaming multi-asset portfolio risk demo")
     p_demo.set_defaults(func=_cmd_demo)
 
-    p_trace = sub.add_parser("trace", help="Export DOT, Perfetto JSON, and HTML DAG reports")
+    p_trace = sub.add_parser(
+        "trace", help="Export DOT, Perfetto, Speedscope, VCD waveform, and HTML DAG reports"
+    )
     p_trace.add_argument("--html", type=str, default="", help="Output path for interactive HTML")
     p_trace.add_argument("--chrome", type=str, default="", help="Output path for Perfetto JSON")
+    p_trace.add_argument(
+        "--speedscope", type=str, default="", help="Output path for Speedscope JSON"
+    )
+    p_trace.add_argument("--vcd", type=str, default="", help="Output path for VCD waveform")
     p_trace.add_argument("--dot", type=str, default="", help="Output path for Graphviz DOT")
     p_trace.set_defaults(func=_cmd_trace)
 

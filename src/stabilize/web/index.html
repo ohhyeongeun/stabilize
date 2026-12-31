@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
   <title>stabilize — Self-Adjusting Computation Workbench</title>
-  <meta name="description" content="Interactive glitch-free self-adjusting computation workbench: explore incremental DAG stabilization, O(|delta|) order books, hierarchical timing wheels, Patience Diff, and live benchmarks." />
+  <meta name="description" content="Interactive glitch-free self-adjusting computation workbench: explore incremental DAG stabilization, L2/L3 order books, hierarchical timing wheels, Alert DSL and Meta-Alerts, deterministic structured concurrency, Patience Diff, and live benchmarks." />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -58,6 +58,8 @@
           <button type="button" role="tab" id="tab-dag" class="tab-btn" aria-selected="true" focusgroupstart data-panel="panel-dag" data-i18n="tab.dag">DAG &amp; Portfolio Risk</button>
           <button type="button" role="tab" id="tab-book" class="tab-btn" aria-selected="false" data-panel="panel-book" data-i18n="tab.book">L2 Order Book (IncrMap)</button>
           <button type="button" role="tab" id="tab-wheel" class="tab-btn" aria-selected="false" data-panel="panel-wheel" data-i18n="tab.wheel">Timing Wheel &amp; Clock</button>
+          <button type="button" role="tab" id="tab-alerts" class="tab-btn" aria-selected="false" data-panel="panel-alerts" data-i18n="tab.alerts">Alert DSL &amp; Meta-Alerts</button>
+          <button type="button" role="tab" id="tab-corral" class="tab-btn" aria-selected="false" data-panel="panel-corral" data-i18n="tab.corral">Structured Concurrency</button>
           <button type="button" role="tab" id="tab-diff" class="tab-btn" aria-selected="false" data-panel="panel-diff" data-i18n="tab.diff">Patience Diff</button>
           <button type="button" role="tab" id="tab-bench" class="tab-btn" aria-selected="false" data-panel="panel-bench" data-i18n="tab.bench">Live Benchmarks</button>
         </div>
@@ -75,6 +77,8 @@
               <div class="action-row">
                 <a id="export-dot-link" class="btn-secondary" href="/api/portfolio/export/dot" data-i18n="dag.exportDot">Export DOT</a>
                 <a id="export-perfetto-link" class="btn-secondary" href="/api/portfolio/export/perfetto" data-i18n="dag.exportPerfetto">Export Perfetto JSON</a>
+                <a id="export-speedscope-link" class="btn-secondary" href="/api/portfolio/export/speedscope" data-i18n="dag.exportSpeedscope">Speedscope JSON</a>
+                <a id="export-vcd-link" class="btn-secondary" href="/api/portfolio/export/vcd" data-i18n="dag.exportVcd">VCD Waveform</a>
                 <button type="button" id="dag-reset-btn" class="btn-ghost" data-i18n="dag.reset">Reset Session</button>
               </div>
             </div>
@@ -292,6 +296,71 @@
                 </div>
               </div>
             </div>
+
+            <div class="sub-block">
+              <div class="section-head">
+                <div>
+                  <h2 data-i18n="l3.heading">Level-3 Order-by-Order BookBuilder (FIFO Priority)</h2>
+                  <p class="lead" data-i18n-html="l3.lead">Individual resting orders (<code>ADD</code> / <code>MODIFY</code> / <code>EXECUTE</code> / <code>DELETE</code>) synced directly into <code>IncrMap</code> price levels. Shrinking quantity preserves FIFO priority; increasing quantity moves to the back.</p>
+                </div>
+                <div class="action-row">
+                  <button type="button" class="btn-scenario" data-l3-action="sweep_top" data-i18n="l3.sweepTop">Fill Top Ask Order</button>
+                  <button type="button" class="btn-ghost" data-l3-action="reset" data-i18n="l3.reset">Reset L3 Book</button>
+                </div>
+              </div>
+
+              <div class="kpi-strip" id="l3-kpis"></div>
+              <p id="l3-note" class="status-note"></p>
+
+              <div class="workspace-grid">
+                <div class="surface">
+                  <h3 data-i18n="l3.addHeading">Add Resting Order</h3>
+                  <form id="l3-form" class="controls-form">
+                    <div class="field">
+                      <label for="l3-side" data-i18n="book.lblSide">Side</label>
+                      <select id="l3-side" name="side">
+                        <option value="bid" data-i18n="book.optBid">Bid (Near Band: $99.80–$100.05)</option>
+                        <option value="ask" data-i18n="book.optAsk">Ask (Near Band: $100.00–$100.25)</option>
+                      </select>
+                    </div>
+                    <div class="field-split">
+                      <div class="field">
+                        <label for="l3-price" data-i18n="book.lblPrice">Price ($)</label>
+                        <input id="l3-price" name="price" type="number" step="0.05" value="100.00" required />
+                      </div>
+                      <div class="field">
+                        <label for="l3-qty" data-i18n="l3.colQty">Qty</label>
+                        <input id="l3-qty" name="qty" type="number" min="1" step="10" value="120" required />
+                      </div>
+                    </div>
+                    <button type="submit" class="btn-primary" data-i18n="l3.addBtn">Add L3 Order</button>
+                  </form>
+
+                  <div class="sub-block">
+                    <h3 data-i18n="l3.tapeHeading">Recent Exchange Event Tape</h3>
+                    <div id="l3-tape" class="fired-log mono"></div>
+                  </div>
+                </div>
+
+                <div class="surface">
+                  <h3 data-i18n="l3.ordersHeading">Resting FIFO Order Queue</h3>
+                  <div tabindex="0" role="region" data-i18n-aria="l3.ordersAria" aria-label="Level-3 resting orders in price-time priority" class="table-wrapper">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="l3.colOid">Order ID</th>
+                          <th scope="col" data-i18n="l3.colSide">Side</th>
+                          <th scope="col" data-i18n="l3.colPrice">Price</th>
+                          <th scope="col" data-i18n="l3.colQty">Qty</th>
+                          <th scope="col" data-i18n="l3.colActions">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody id="l3-orders-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -361,7 +430,167 @@
           </div>
         </section>
 
-        <!-- TAB 4: PATIENCE DIFF -->
+        <!-- TAB 4: ALERT DSL & META-ALERTS -->
+        <section id="panel-alerts" role="tabpanel" aria-labelledby="tab-alerts" hidden="until-found">
+          <div class="panel-body">
+            <div class="section-head">
+              <div>
+                <h2 data-i18n="alerts.heading">Typed Python Alert DSL &amp; Meta-Alerts</h2>
+                <p class="lead" data-i18n-html="alerts.lead">Declarative alerting rules compiled directly into glitch-free incremental DAG nodes with duration hysteresis (<code>for_cycles</code>), rolling windows, MetricsQL rendering, and Meta-Alerts that detect flapping or sustained alert storms.</p>
+              </div>
+              <div class="action-row">
+                <button type="button" class="btn-scenario" data-alerts-action="simulate_flap" data-i18n="alerts.btnFlap">Simulate Flapping</button>
+                <button type="button" class="btn-scenario" data-alerts-action="simulate_storm" data-i18n="alerts.btnStorm">Simulate Alert Storm</button>
+                <button type="button" class="btn-ghost" data-alerts-action="reset" data-i18n="alerts.btnReset">Reset Rules</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="alerts-kpis"></div>
+            <p id="alerts-note" class="status-note"></p>
+
+            <div class="workspace-grid">
+              <div class="surface">
+                <h3 data-i18n="alerts.signalsHeading">Live Telemetry Signals &amp; Rule Config</h3>
+                <form id="alerts-form" class="controls-form">
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="al-delta" data-i18n="alerts.lblDelta">net_delta</label>
+                      <input id="al-delta" name="net_delta" type="number" step="1" value="14" required />
+                    </div>
+                    <div class="field">
+                      <label for="al-vix" data-i18n="alerts.lblVix">vix</label>
+                      <input id="al-vix" name="vix" type="number" step="0.5" value="17" required />
+                    </div>
+                  </div>
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="al-spread" data-i18n="alerts.lblSpread">spread ($)</label>
+                      <input id="al-spread" name="spread" type="number" min="0" step="0.01" value="0.05" required />
+                    </div>
+                    <div class="field">
+                      <label for="al-latency" data-i18n="alerts.lblLatency">latency_ms</label>
+                      <input id="al-latency" name="latency_ms" type="number" min="0" step="1" value="12" required />
+                    </div>
+                  </div>
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="al-limit" data-i18n="alerts.lblDeltaLimit">Rule |net_delta| Threshold</label>
+                      <input id="al-limit" name="delta_limit" type="number" min="1" step="1" value="35" required />
+                    </div>
+                    <div class="field">
+                      <label for="al-for" data-i18n="alerts.lblForCycles">Hysteresis (for_cycles)</label>
+                      <input id="al-for" name="for_cycles" type="number" min="1" max="5" step="1" value="2" required />
+                    </div>
+                  </div>
+                  <div class="form-footer">
+                    <button type="submit" class="btn-primary" data-i18n="alerts.evalBtn">Evaluate Tick</button>
+                    <button type="button" id="alerts-recompile-btn" class="btn-secondary" data-i18n="alerts.recompileBtn">Recompile Rules</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="surface">
+                <h3 data-i18n="alerts.rulesHeading">Compiled Alert Rules (MetricsQL + Incremental DAG)</h3>
+                <div tabindex="0" role="region" data-i18n-aria="alerts.rulesAria" aria-label="Compiled incremental alert rules" class="table-wrapper">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col" data-i18n="alerts.colRule">Rule</th>
+                        <th scope="col" data-i18n="alerts.colExpr">Rendered MetricsQL</th>
+                        <th scope="col" data-i18n="alerts.colStatus">Status</th>
+                        <th scope="col" data-i18n="alerts.colStreak">Streak / Flaps</th>
+                      </tr>
+                    </thead>
+                    <tbody id="alerts-rules-body"></tbody>
+                  </table>
+                </div>
+
+                <div class="sub-block">
+                  <h3 data-i18n="alerts.metaHeading">Meta-Alerts (Monitoring Alert Health)</h3>
+                  <div id="alerts-meta-list" class="meta-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: DETERMINISTIC STRUCTURED CONCURRENCY (CORRAL) -->
+        <section id="panel-corral" role="tabpanel" aria-labelledby="tab-corral" hidden="until-found">
+          <div class="panel-body">
+            <div class="section-head">
+              <div>
+                <h2 data-i18n="corral.heading">Deterministic Structured Concurrency on TimingWheel</h2>
+                <p class="lead" data-i18n-html="corral.lead">Cooperative coroutines (<code>all_of</code>, <code>any_of</code>, <code>most_of</code>, <code>sleep_for</code>) running on virtual ticks with zero wall-clock sleeps. Winning tasks immediately cancel siblings with zero leaked tasks.</p>
+              </div>
+              <div class="action-row">
+                <button type="button" class="btn-scenario" data-corral-preset="primary" data-i18n="corral.presetPrimary">Primary Wins</button>
+                <button type="button" class="btn-scenario" data-corral-preset="backup" data-i18n="corral.presetBackup">Staggered Backup Wins</button>
+                <button type="button" class="btn-scenario" data-corral-preset="fail" data-i18n="corral.presetFail">Primary Fails -&gt; Backup</button>
+                <button type="button" class="btn-scenario" data-corral-preset="timeout" data-i18n="corral.presetTimeout">Timeout Guard Fires</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="corral-kpis"></div>
+
+            <div class="workspace-grid">
+              <div class="surface">
+                <h3 data-i18n="corral.configHeading">Gateway Connect Race Parameters (any_of)</h3>
+                <form id="corral-form" class="controls-form">
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="co-primary" data-i18n="corral.lblPrimary">Primary Latency (ms)</label>
+                      <input id="co-primary" name="primary_latency" type="number" min="1" max="2000" step="5" value="180" required />
+                    </div>
+                    <div class="field">
+                      <label for="co-stagger" data-i18n="corral.lblStagger">Backup Stagger Delay (ms)</label>
+                      <input id="co-stagger" name="backup_stagger" type="number" min="1" max="2000" step="5" value="100" required />
+                    </div>
+                  </div>
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="co-backup" data-i18n="corral.lblBackup">Backup Connect Latency (ms)</label>
+                      <input id="co-backup" name="backup_latency" type="number" min="1" max="2000" step="5" value="55" required />
+                    </div>
+                    <div class="field">
+                      <label for="co-timeout" data-i18n="corral.lblTimeout">Timeout Guard (ms)</label>
+                      <input id="co-timeout" name="timeout" type="number" min="5" max="3000" step="5" value="250" required />
+                    </div>
+                  </div>
+                  <label class="checkbox-row" for="co-fail">
+                    <input id="co-fail" name="primary_fails" type="checkbox" />
+                    <span data-i18n="corral.lblFail">Simulate Primary Connection Refused</span>
+                  </label>
+                  <button type="submit" class="btn-primary" data-i18n="corral.runBtn">Run Deterministic Simulation</button>
+                </form>
+              </div>
+
+              <div class="surface">
+                <h3 data-i18n="corral.timelineHeading">Structured Task Tree &amp; Virtual Timeline</h3>
+                <div class="corral-viewport">
+                  <svg id="corral-svg" role="img" data-i18n-aria="corral.svgAria" aria-label="Structured concurrency task execution Gantt timeline"></svg>
+                </div>
+
+                <div class="sub-block">
+                  <div tabindex="0" role="region" data-i18n-aria="corral.timelineHeading" aria-label="Structured Task Tree and Virtual Timeline" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="corral.colTask">Task</th>
+                          <th scope="col" data-i18n="corral.colWindow">Ticks (ms)</th>
+                          <th scope="col" data-i18n="corral.colStatus">Status</th>
+                          <th scope="col" data-i18n="corral.colSummary">Outcome</th>
+                        </tr>
+                      </thead>
+                      <tbody id="corral-spans-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 6: PATIENCE DIFF -->
         <section id="panel-diff" role="tabpanel" aria-labelledby="tab-diff" hidden="until-found">
           <div class="panel-body">
             <div class="section-head">
@@ -397,7 +626,7 @@
           </div>
         </section>
 
-        <!-- TAB 5: LIVE BENCHMARKS -->
+        <!-- TAB 7: LIVE BENCHMARKS -->
         <section id="panel-bench" role="tabpanel" aria-labelledby="tab-bench" hidden="until-found">
           <div class="panel-body">
             <div class="section-head">
@@ -439,7 +668,7 @@
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <span data-i18n-html="footer.copy"><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street's open-source ecosystem.</span>
+      <span data-i18n-html="footer.copy"><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street &amp; Hudson River Trading.</span>
       <a href="https://github.com/ohhyeongeun/stabilize" target="_blank" rel="noopener noreferrer">github.com/ohhyeongeun/stabilize</a>
     </div>
   </footer>

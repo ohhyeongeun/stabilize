@@ -22,14 +22,23 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from stabilize.alerts import (
+    AlertEvaluation,
+    AlertRule,
+    MetaAlertFinding,
+    Metric,
+    compile_meta_alerts,
+)
+from stabilize.bookbuilder import L3BookBuilder, Side
 from stabilize.cli import OptionGreeks, bs_greeks, run_benchmarks
 from stabilize.clock import Clock
+from stabilize.corral import simulate_gateway_race
 from stabilize.cutoff import Cutoff
 from stabilize.engine import Incr, Observer, State, Var
 from stabilize.incr_map import MapVar
 from stabilize.patdiff import DiffOp, format_patdiff, patience_diff, refine_words
 from stabilize.timing_wheel import Alarm, TimingWheel
-from stabilize.trace import Tracer, export_dot
+from stabilize.trace import Tracer, export_dot, export_speedscope, export_vcd
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_SESSIONS = 128
@@ -635,6 +644,316 @@ class TimingWheelWorkbench:
         }
 
 
+class L3BookWorkbench:
+    """Live Level-3 Order-by-Order BookBuilder workbench (HRT Bookbuilder style)."""
+
+    def __init__(self) -> None:
+        self.state = State()
+        self.book = L3BookBuilder(self.state)
+        self.obs_bid = self.state.observe(self.book.near_bid_notional)
+        self.obs_ask = self.state.observe(self.book.near_ask_notional)
+        self.obs_imb = self.state.observe(self.book.imbalance)
+        self._next_oid = 1001
+        self.last_note = "Initialized Level-3 exchange book with 6 resting FIFO orders."
+        self.last_note_key = "note.l3.init"
+        self.last_note_params: dict[str, Any] = {}
+
+        for side, px, qty in [
+            ("bid", 100.00, 120.0),
+            ("bid", 100.00, 80.0),
+            ("bid", 99.95, 250.0),
+            ("ask", 100.05, 100.0),
+            ("ask", 100.05, 140.0),
+            ("ask", 100.10, 200.0),
+        ]:
+            self.book.add_order(self._next_oid, side, px, qty)  # type: ignore[arg-type]
+            self._next_oid += 1
+        self.state.stabilize()
+        self.state.check_invariants()
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "add"))
+        if action == "reset":
+            self.__init__()  # type: ignore[misc]
+            return self.to_dict()
+
+        if action == "add":
+            side_raw = str(payload.get("side", "bid"))
+            side: Side = "ask" if side_raw == "ask" else "bid"
+            price = round(float(payload.get("price", 100.00)), 2)
+            qty = max(1.0, float(payload.get("qty", 100.0)))
+            oid = self._next_oid
+            self._next_oid += 1
+            self.book.add_order(oid, side, price, qty)
+            self.last_note = f"Added L3 {side} order #{oid} ({qty:.0f} @ ${price:.2f})."
+            self.last_note_key = "note.l3.add"
+            self.last_note_params = {
+                "oid": oid,
+                "side": side,
+                "qty": f"{qty:.0f}",
+                "price": f"{price:.2f}",
+            }
+        elif action == "modify":
+            oid = int(payload.get("order_id", 0))
+            qty = float(payload.get("qty", 50.0))
+            ev = self.book.modify_order(oid, qty)
+            self.last_note = f"Modified order #{oid} -> {ev.remaining_qty:.0f} shares."
+            self.last_note_key = "note.l3.modify"
+            self.last_note_params = {"oid": oid, "qty": f"{ev.remaining_qty:.0f}"}
+        elif action == "execute":
+            oid = int(payload.get("order_id", 0))
+            fill = max(1.0, float(payload.get("fill_qty", 50.0)))
+            ev = self.book.execute_order(oid, fill)
+            self.last_note = (
+                f"Executed {ev.qty:.0f} against order #{oid} "
+                f"(remaining {ev.remaining_qty:.0f})."
+            )
+            self.last_note_key = "note.l3.execute"
+            self.last_note_params = {
+                "oid": oid,
+                "fill": f"{ev.qty:.0f}",
+                "rem": f"{ev.remaining_qty:.0f}",
+            }
+        elif action == "delete":
+            oid = int(payload.get("order_id", 0))
+            self.book.delete_order(oid)
+            self.last_note = f"Cancelled resting order #{oid}."
+            self.last_note_key = "note.l3.delete"
+            self.last_note_params = {"oid": oid}
+        elif action == "sweep_top":
+            asks = self.book.resting_orders(side="ask", limit=1)
+            if asks:
+                top = asks[0]
+                ev = self.book.execute_order(top.order_id, top.qty)
+                self.last_note = (
+                    f"Filled top ask order #{top.order_id} ({ev.qty:.0f} @ ${top.price:.2f})."
+                )
+                self.last_note_key = "note.l3.execute"
+                self.last_note_params = {
+                    "oid": top.order_id,
+                    "fill": f"{ev.qty:.0f}",
+                    "rem": "0",
+                }
+            else:
+                self.last_note = "No resting ask orders to execute."
+                self.last_note_key = "note.book.ask_empty"
+                self.last_note_params = {}
+
+        self.state.stabilize()
+        self.state.check_invariants()
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        bb = self.book.best_bid()
+        ba = self.book.best_ask()
+        spread = self.book.spread()
+        orders = self.book.resting_orders(limit=40)
+        return {
+            "order_count": self.book.order_count,
+            "best_bid": bb[0] if bb else 0.0,
+            "best_bid_qty": bb[1] if bb else 0.0,
+            "best_ask": ba[0] if ba else 0.0,
+            "best_ask_qty": ba[1] if ba else 0.0,
+            "spread": spread if spread is not None else 0.0,
+            "near_bid_notional": round(self.obs_bid.value(), 2),
+            "near_ask_notional": round(self.obs_ask.value(), 2),
+            "imbalance": round(self.obs_imb.value(), 4),
+            "orders": [
+                {
+                    "order_id": o.order_id,
+                    "side": o.side,
+                    "price": o.price,
+                    "qty": o.qty,
+                    "seq": o.seq,
+                }
+                for o in orders
+            ],
+            "events": [
+                {
+                    "seq": ev.seq,
+                    "kind": ev.kind.value,
+                    "order_id": ev.order_id,
+                    "side": ev.side,
+                    "price": ev.price,
+                    "qty": ev.qty,
+                    "remaining_qty": ev.remaining_qty,
+                }
+                for ev in reversed(self.book.recent_events[-16:])
+            ],
+            "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
+        }
+
+
+class AlertDSLWorkbench:
+    """Live HeraclesQL-inspired Alerting DSL & Meta-Alert Engine workbench."""
+
+    def __init__(self, *, delta_limit: float = 35.0, for_cycles: int = 2) -> None:
+        self.delta_limit = max(1.0, delta_limit)
+        self.for_cycles = max(1, min(5, for_cycles))
+        self.state = State()
+        self.tick_var: Var[int] = self.state.var(0, label="alert:tick")
+        self.net_delta: Var[float] = self.state.var(14.0, label="sig:net_delta")
+        self.vix: Var[float] = self.state.var(17.0, label="sig:vix")
+        self.spread: Var[float] = self.state.var(0.05, label="sig:spread")
+        self.latency_ms: Var[float] = self.state.var(12.0, label="sig:latency_ms")
+
+        signals: dict[str, Incr[float]] = {
+            "net_delta": self.net_delta.watch(),
+            "vix": self.vix.watch(),
+            "spread": self.spread.watch(),
+            "latency_ms": self.latency_ms.watch(),
+        }
+        rules = [
+            AlertRule(
+                name="delta_exposure_breach",
+                expr=(Metric("net_delta").abs() > self.delta_limit) & (Metric("vix") >= 20.0),
+                severity="critical",
+                for_cycles=self.for_cycles,
+            ),
+            AlertRule(
+                name="vol_surge_avg3",
+                expr=Metric("vix").rolling_avg(3) > 24.0,
+                severity="warning",
+                for_cycles=1,
+            ),
+            AlertRule(
+                name="book_spread_wide",
+                expr=(Metric("spread") > 0.15) | (Metric("latency_ms") > 40.0),
+                severity="warning",
+                for_cycles=2,
+            ),
+            AlertRule(
+                name="latency_jump_delta",
+                expr=Metric("latency_ms").delta(1) > 15.0,
+                severity="info",
+                for_cycles=1,
+            ),
+        ]
+        compiled = [r.compile(self.state, signals, tick_clock=self.tick_var.watch()) for r in rules]
+        self.meta_node = compile_meta_alerts(
+            self.state, compiled, flap_threshold=3, storm_streak=3
+        )
+        self.eval_obs: list[Observer[AlertEvaluation]] = [self.state.observe(n) for n in compiled]
+        self.meta_obs: Observer[list[MetaAlertFinding]] = self.state.observe(self.meta_node)
+
+        self.last_note = (
+            "Compiled 4 typed HeraclesQL-style alert rules + Meta-Alert monitor into DAG."
+        )
+        self.last_note_key = "note.alerts.init"
+        self.last_note_params: dict[str, Any] = {}
+        self.state.stabilize()
+        self.state.check_invariants()
+
+    def _tick_stabilize(self) -> None:
+        self.tick_var.set(self.tick_var.value + 1)
+        self.state.stabilize()
+        self.state.check_invariants()
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "evaluate"))
+        if action == "reset" or action == "recompile":
+            d_lim = float(payload.get("delta_limit", self.delta_limit))
+            f_cyc = int(payload.get("for_cycles", self.for_cycles))
+            self.__init__(delta_limit=d_lim, for_cycles=f_cyc)  # type: ignore[misc]
+            if action == "recompile":
+                self.last_note = (
+                    f"Recompiled Alert DSL rules (|net_delta| > {self.delta_limit:g}, "
+                    f"for {self.for_cycles} cycles)."
+                )
+                self.last_note_key = "note.alerts.recompile"
+                self.last_note_params = {
+                    "limit": f"{self.delta_limit:g}",
+                    "cycles": self.for_cycles,
+                }
+            return self.to_dict()
+
+        if action == "simulate_flap":
+            # Oscillate latency sharply to trigger flapping meta-alert
+            for lat in [5.0, 35.0, 6.0, 38.0, 7.0]:
+                self.latency_ms.set(lat)
+                self._tick_stabilize()
+            self.last_note = (
+                "Injected 5 oscillating latency ticks — Meta-Alert detected rule flapping."
+            )
+            self.last_note_key = "note.alerts.flap"
+            self.last_note_params = {}
+            return self.to_dict()
+
+        if action == "simulate_storm":
+            self.net_delta.set(self.delta_limit + 12.0)
+            self.vix.set(29.0)
+            for _ in range(3):
+                self._tick_stabilize()
+            self.last_note = (
+                "Injected 3 consecutive stress ticks — critical rule firing & storm meta-alert "
+                "active."
+            )
+            self.last_note_key = "note.alerts.storm"
+            self.last_note_params = {}
+            return self.to_dict()
+
+        if "net_delta" in payload:
+            self.net_delta.set(float(payload["net_delta"]))
+        if "vix" in payload:
+            self.vix.set(float(payload["vix"]))
+        if "spread" in payload:
+            self.spread.set(float(payload["spread"]))
+        if "latency_ms" in payload:
+            self.latency_ms.set(float(payload["latency_ms"]))
+        self._tick_stabilize()
+        self.last_note = f"Evaluated compiled Alert DSL DAG at tick #{self.tick_var.value}."
+        self.last_note_key = "note.alerts.eval"
+        self.last_note_params = {"tick": self.tick_var.value}
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        evals = [obs.value() for obs in self.eval_obs]
+        metas = self.meta_obs.value()
+        return {
+            "tick": self.tick_var.value,
+            "config": {"delta_limit": self.delta_limit, "for_cycles": self.for_cycles},
+            "signals": {
+                "net_delta": round(self.net_delta.value, 2),
+                "vix": round(self.vix.value, 2),
+                "spread": round(self.spread.value, 3),
+                "latency_ms": round(self.latency_ms.value, 1),
+            },
+            "rules": [
+                {
+                    "name": ev.name,
+                    "severity": ev.severity,
+                    "status": ev.status.value,
+                    "raw_matched": ev.raw_matched,
+                    "consecutive": ev.consecutive_matches,
+                    "for_cycles": ev.for_cycles,
+                    "transitions": ev.transitions,
+                    "expr": ev.rendered_expr,
+                }
+                for ev in evals
+            ],
+            "meta_alerts": [
+                {
+                    "rule_name": m.rule_name,
+                    "kind": m.kind,
+                    "detail": m.detail,
+                    "transitions": m.transitions,
+                }
+                for m in metas
+            ],
+            "summary": {
+                "firing": sum(1 for e in evals if e.status.value == "firing"),
+                "pending": sum(1 for e in evals if e.status.value == "pending"),
+                "ok": sum(1 for e in evals if e.status.value == "ok"),
+                "meta_count": len(metas),
+            },
+            "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
+        }
+
+
 class SessionBundle:
     """Isolated per-browser session holding live Python engine instances."""
 
@@ -642,7 +961,9 @@ class SessionBundle:
         self.lock = threading.Lock()
         self.portfolio = PortfolioWorkbench()
         self.orderbook = OrderBookWorkbench()
+        self.l3book = L3BookWorkbench()
         self.wheel = TimingWheelWorkbench()
+        self.alerts = AlertDSLWorkbench()
         self.last_used = time.monotonic()
 
 
@@ -876,16 +1197,58 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                 )
                 return
 
+            if path == "/api/portfolio/export/speedscope":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    ss_bytes = export_speedscope(bundle.portfolio.tracer).encode("utf-8")
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    ss_bytes,
+                    "application/json; charset=utf-8",
+                    {
+                        "Content-Disposition": 'attachment; filename="stabilize.speedscope.json"',
+                        "X-Session-Id": sid,
+                    },
+                )
+                return
+
+            if path == "/api/portfolio/export/vcd":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    vcd_bytes = export_vcd(bundle.portfolio.tracer).encode("utf-8")
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    vcd_bytes,
+                    "text/plain; charset=utf-8",
+                    {
+                        "Content-Disposition": 'attachment; filename="stabilize.vcd"',
+                        "X-Session-Id": sid,
+                    },
+                )
+                return
+
             if path == "/api/orderbook":
                 sid, bundle = sessions.get_or_create(req_sid)
                 with bundle.lock:
                     self._send_json(HTTPStatus.OK, bundle.orderbook.to_dict(), session_id=sid)
                 return
 
+            if path == "/api/l3book":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.l3book.to_dict(), session_id=sid)
+                return
+
             if path == "/api/wheel":
                 sid, bundle = sessions.get_or_create(req_sid)
                 with bundle.lock:
                     self._send_json(HTTPStatus.OK, bundle.wheel.to_dict(), session_id=sid)
+                return
+
+            if path == "/api/alerts":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.alerts.to_dict(), session_id=sid)
                 return
 
             if path in ("/", "/index.html", "/styles.css", "/i18n.js", "/app.js", "/favicon.svg"):
@@ -919,11 +1282,41 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, out, session_id=sid)
                     return
 
+                if path == "/api/l3book":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.l3book.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
                 if path == "/api/wheel":
                     sid, bundle = sessions.get_or_create(req_sid)
                     with bundle.lock:
                         out = bundle.wheel.apply_update(body)
                     self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/alerts":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.alerts.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/corral/race":
+                    primary_latency = max(1, min(2000, int(body.get("primary_latency", 180))))
+                    backup_stagger = max(1, min(2000, int(body.get("backup_stagger", 100))))
+                    backup_latency = max(1, min(2000, int(body.get("backup_latency", 55))))
+                    timeout = max(5, min(3000, int(body.get("timeout", 250))))
+                    primary_fails = bool(body.get("primary_fails", False))
+                    res = simulate_gateway_race(
+                        primary_latency=primary_latency,
+                        backup_stagger=backup_stagger,
+                        backup_latency=backup_latency,
+                        timeout=timeout,
+                        primary_fails=primary_fails,
+                    )
+                    self._send_json(HTTPStatus.OK, res)
                     return
 
                 if path == "/api/patdiff":
@@ -987,6 +1380,8 @@ def run_server(host: str | None = None, port: int | None = None) -> None:
 
 
 __all__ = [
+    "AlertDSLWorkbench",
+    "L3BookWorkbench",
     "OrderBookWorkbench",
     "PortfolioWorkbench",
     "SessionManager",

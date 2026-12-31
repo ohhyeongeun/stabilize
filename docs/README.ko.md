@@ -8,27 +8,31 @@
 
 [English](../README.md) · **한국어** · [简体中文](README.zh-CN.md)
 
-**Python용 글리치-프리 자가조정 증분 연산(Self-Adjusting Computation) 엔진** — 동적 증분 DAG, 차분 전파 맵(`IncrMap`), 계층형 타이밍 휠(`TimingWheel`), Patience Diff, 스냅샷 기대치 테스트, Perfetto/HTML 프로파일링 및 인터랙티브 웹 워크벤치를 제공합니다.
+**Python용 글리치-프리 자가조정 증분 연산(Self-Adjusting Computation) 엔진** — 동적 증분 DAG, 차분 전파 L2/L3 오더북(`IncrMap` · `L3BookBuilder`), 계층형 타이밍 휠(`TimingWheel`), 타입 안전 Python Alert DSL · 메타 알람, 결정론적 구조적 동시성(`corral`), Patience Diff, 스냅샷 기대치 테스트, Perfetto/Speedscope/VCD/HTML 프로파일링 및 7-탭 인터랙티브 웹 워크벤치를 제공합니다.
 
-[Jane Street (`github.com/janestreet`)](https://github.com/janestreet)의 오픈소스 엔지니어링 철학에서 영감을 받아, **외부 런타임 의존성 0개**의 순수 엄격 타입 Python 3.10+로 구현했습니다.
+[Jane Street (`github.com/janestreet`)](https://github.com/janestreet)과 [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading)의 오픈소스 엔지니어링 철학을 통합하여, **외부 런타임 의존성 0개**의 순수 엄격 타입 Python 3.10+로 구현했습니다.
 
 ---
 
 ## 라이브 인터랙티브 웹 워크벤치
 
-브라우저에서 실제 Python `stabilize` 엔진이 구동되는 5개 워크벤치(한국어·영어·중국어 실시간 전환 지원)를 바로 체험해 볼 수 있습니다:
+브라우저에서 실제 Python `stabilize` 엔진이 구동되는 7개 워크벤치(한국어·영어·중국어 실시간 전환 지원)를 바로 체험해 볼 수 있습니다:
 
 - **라이브 사이트:** https://stabilize-workbench-4t5wmjiylq-de.a.run.app/?lang=ko
 
-1. **DAG · 포트폴리오 리스크**: 블랙-숄즈 옵션 Greeks DAG, 허용 오차 `Cutoff` 노이즈 차단, 동적 `bind` 레짐 전환 및 무유령(phantom-free) 테스트, 높이 계층 SVG 인스펙터, Graphviz DOT·Perfetto JSON 내보내기
-2. **L2 오더북 (`IncrMap`)**: $O(|\Delta|)$ 호가 업데이트, 근접 구간 `subrange`, `unordered_fold` 불균형 집계
+1. **DAG · 포트폴리오 리스크**: 블랙-숄즈 옵션 Greeks DAG, 허용 오차 `Cutoff` 노이즈 차단, 동적 `bind` 레짐 전환 및 무유령(phantom-free) 테스트, 높이 계층 SVG 인스펙터, Graphviz DOT·Perfetto·Speedscope JSON·VCD 파형 내보내기
+2. **L2 / L3 오더북 (`IncrMap` + `L3BookBuilder`)**: $O(|\Delta|)$ 호가 집계, 근접 구간 `subrange`, 개별 주문 FIFO 대기열(`ADD`/`MODIFY`/`EXECUTE`/`DELETE`) 실시간 동기화
 3. **타이밍 휠 · 가상 시계**: 다계층 휠 슬롯 점유 시각화, $O(1)$ 알람 등록/취소 및 시간 전진 발화 로그
-4. **Patience Diff 비교기**: 유일행 LIS 앵커 정렬 및 단어 단위 세분화 비교기
-5. **실시간 벤치마크**: 증분 엔진 vs 전체 재계산 속도를 서버에서 실시간 측정
+4. **Alert DSL · 메타 알람**: 타입 안전 Python 표현식을 MetricsQL + 증분 DAG로 컴파일(`for_cycles` 히스테리시스) 및 플래핑·알림 폭주 메타 알람 감시
+5. **구조적 동시성 (`Corral`)**: `TimingWheel` 가상 틱 기반 `any_of` 게이트웨이 레이스, 자동 형제 태스크 취소(누수 0건), 실시간 SVG 간트 타임라인
+6. **Patience Diff 비교기**: 유일행 LIS 앵커 정렬 및 단어 단위 세분화 비교기
+7. **실시간 벤치마크**: 증분 엔진 vs 전체 재계산 속도를 서버에서 실시간 측정
 
 ---
 
-## `github.com/janestreet` 아키텍처 계보
+## `github.com/janestreet` & `github.com/hudson-trading` 아키텍처 계보
+
+### Jane Street (`github.com/janestreet`)
 
 | `stabilize` 모듈 | Jane Street 영감 | 핵심 알고리즘 |
 |---|---|---|
@@ -37,6 +41,15 @@
 | [`timing_wheel.py`](../src/stabilize/timing_wheel.py), [`clock.py`](../src/stabilize/clock.py) | [`janestreet/core`](https://github.com/janestreet/core) (`Timing_wheel`) | 다계층 캐스케이딩 타이밍 휠($O(1)$ 분할상환) 및 결정론적 가상 시계(`at`, `after`, `at_intervals`, `step_function`, `snapshot`) |
 | [`trace.py`](../src/stabilize/trace.py) | [`janestreet/magic-trace`](https://github.com/janestreet/magic-trace) | 링버퍼 `Tracer`, Perfetto/Chrome Trace JSON, Graphviz DOT, 독립형 인터랙티브 HTML DAG 인스펙터 |
 | [`patdiff.py`](../src/stabilize/patdiff.py), [`expect.py`](../src/stabilize/expect.py) | [`janestreet/patdiff`](https://github.com/janestreet/patdiff) & [`ppx_expect`](https://github.com/janestreet/ppx_expect) | 유일행 Patience Sorting LIS 앵커 기반 Patience Diff + 단어 단위 세분화 및 `.corrected` 기대치 테스트 |
+
+### Hudson River Trading (`github.com/hudson-trading`)
+
+| `stabilize` 모듈 | Hudson River Trading 영감 | 핵심 알고리즘 |
+|---|---|---|
+| [`bookbuilder.py`](../src/stabilize/bookbuilder.py) | [`hudson-trading/wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop) | 개별 주문 단위 Level-3 `L3BookBuilder` (`ADD`/`MODIFY`/`EXECUTE`/`DELETE`), $O(1)$ 주문 조회 및 가격-시간 FIFO 우선순위 규칙, `IncrMap` 실시간 동기화 |
+| [`alerts.py`](../src/stabilize/alerts.py) | [`hudson-trading/heracles-ql`](https://github.com/hudson-trading/heracles-ql) | 타입 안전 Python Alerting DSL (`Metric`, `abs`, `rolling_avg`, `delta`), MetricsQL 렌더링, `for_cycles` 히스테리시스 DAG 컴파일 및 플래핑/폭주 감시 메타 알람 |
+| [`corral.py`](../src/stabilize/corral.py) | [`hudson-trading/corral`](https://github.com/hudson-trading/corral) | `TimingWheel` 가상 시계 위 결정론적 구조적 동시성 (`Scheduler`, `sleep_for`, `all_of`, `any_of`, `most_of`), 자동 형제 취소 및 제로 누수 보장 |
+| [`trace.py`](../src/stabilize/trace.py) (`export_speedscope`, `export_vcd`) | [`hudson-trading/chronon`](https://github.com/hudson-trading/chronon) & [`wavetools`](https://github.com/hudson-trading/wavetools) | Speedscope JSON (`speedscope.app`) 및 GTKWave/`wavetools` 호환 IEEE 1364 `.vcd` 하드웨어 파형 내보내기 |
 
 ---
 
@@ -108,8 +121,8 @@ stabilize bench
 # 실시간 멀티에셋 포트폴리오 리스크 데모
 stabilize demo
 
-# Graphviz DOT, Perfetto Trace JSON, HTML 리포트 내보내기
-stabilize trace --html report.html --chrome trace.json --dot dag.dot
+# Graphviz DOT, Perfetto JSON, Speedscope JSON, VCD 파형, HTML 리포트 내보내기
+stabilize trace --html report.html --chrome trace.json --speedscope trace.speedscope.json --vcd trace.vcd --dot dag.dot
 
 # 두 파일 간 Patience Diff 계산
 stabilize diff old.txt new.txt --color
