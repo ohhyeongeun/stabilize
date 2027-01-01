@@ -10,7 +10,7 @@
 
 **面向 Python 的无毛刺自适应增量计算 (Self-Adjusting Computation) 引擎** — 提供动态增量 DAG、增量差分 L2/L3 订单簿 (`IncrMap` / `L3BookBuilder`)、分层时间轮 (`TimingWheel`)、类型安全 Python 告警 DSL 与元告警、确定性结构化并发 (`corral`)、主导资源公平调度器 (`Cook` DRF)、SHA-256 内容寻址血缘缓存与 FastFreeze 快照 (`memento`)、上下文诊断断言 (`marbles`)、高可靠消息队列代理 (`blazingmq`)、高水位内存分析与预算守卫 (`memray`)、非平稳时间序列因果发现 (`causal`)、Patience Diff、快照期望测试、实时金融 API 流与 10 标签交互式 Web 工作台。
 
-融合 [Jane Street (`github.com/janestreet`)](https://github.com/janestreet)、[Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading)、[Two Sigma (`github.com/twosigma`)](https://github.com/twosigma) 与 [Bloomberg (`github.com/bloomberg`)](https://github.com/bloomberg) 的开源工程体系，采用纯 Python 3.10+ 严格类型实现，**零第三方运行时依赖**。
+融合 [Jane Street (`github.com/janestreet`)](https://github.com/janestreet)、[Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading)、[Two Sigma (`github.com/twosigma`)](https://github.com/twosigma) 、[Bloomberg (`github.com/bloomberg`)](https://github.com/bloomberg)、[IMC Trading (`github.com/imc-trading`)](https://github.com/imc-trading) 的开源工程体系以及 Millennium Execution Services 的算法执行与 TCA 研究理念，采用纯 Python 3.10+ 严格类型实现，**零第三方运行时依赖**。
 
 ---
 

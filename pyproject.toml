@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "stabilize"
-version = "0.5.0"
-description = "Glitch-free self-adjusting computation for Python: incremental DAGs, live financial API feeds, L2/L3 order books, Alert DSL, structured concurrency, DRF fair scheduling, SHA-256 provenance, BlazingMQ queues, Memray memory profiling & Causal-TS discovery — inspired by Jane Street, Hudson River Trading, Two Sigma & Bloomberg."
+version = "0.6.0"
+description = "Glitch-free self-adjusting computation for Python: incremental DAGs, live financial APIs, L2/L3 order books, Alert DSL, structured concurrency, DRF scheduling, SHA-256 provenance, BlazingMQ, Memray, Causal-TS, SystemVerilog RTL, LANZ telemetry & algorithmic execution/TCA — inspired by Jane Street, HRT, Two Sigma, Bloomberg, IMC Trading & Millennium."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -26,10 +26,18 @@ keywords = [
     "message-queue",
     "memory-profiler",
     "causal-discovery",
+    "systemverilog",
+    "fpga-rtl",
+    "switch-telemetry",
+    "algorithmic-execution",
+    "tca",
+    "market-impact",
     "jane-street",
     "hudson-river-trading",
     "two-sigma",
     "bloomberg",
+    "imc-trading",
+    "millennium",
     "quantitative-finance",
     "dataflow",
 ]

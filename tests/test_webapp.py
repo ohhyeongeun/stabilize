@@ -311,6 +311,90 @@ def test_webapp_end_to_end_endpoints() -> None:
         assert st == 200 and cs1["config"]["include_time_index"] is False
         assert len(cs1["graph"]["edges"]) > len(cs0["graph"]["edges"])
 
+        # IMC SystemVerilog RTL & DAG Compiler API
+        st, _, rtl0_raw = _req(base, "/api/rtl", session_id=sid)
+        rtl0 = json.loads(rtl0_raw)
+        assert st == 200 and len(rtl0["analysis"]["modules"]) == 3
+        assert rtl0["analysis"]["diagnostics"] == []
+
+        st, _, rtl1_raw = _req(
+            base,
+            "/api/rtl",
+            method="POST",
+            payload={"action": "compile_dag"},
+            session_id=sid,
+        )
+        rtl1 = json.loads(rtl1_raw)
+        assert st == 200 and "stabilize_portfolio_fpga" in rtl1["source"]
+
+        st, _, rtl2_raw = _req(
+            base,
+            "/api/rtl",
+            method="POST",
+            payload={"action": "inject_bug"},
+            session_id=sid,
+        )
+        rtl2 = json.loads(rtl2_raw)
+        assert st == 200 and len(rtl2["analysis"]["diagnostics"]) >= 2
+
+        # IMC Telemetry (LANZ + ifwatch + peekaboo) API
+        st, _, tel0_raw = _req(base, "/api/telemetry", session_id=sid)
+        tel0 = json.loads(tel0_raw)
+        assert st == 200 and tel0["lanz"]["summary"]["port_count"] == 4
+
+        st, _, tel1_raw = _req(
+            base,
+            "/api/telemetry",
+            method="POST",
+            payload={"action": "microburst"},
+            session_id=sid,
+        )
+        tel1 = json.loads(tel1_raw)
+        assert st == 200 and tel1["lanz"]["summary"]["total_drops"] >= 4
+
+        st, _, tel2_raw = _req(
+            base,
+            "/api/telemetry",
+            method="POST",
+            payload={"action": "toggle_nic", "interface": "sfp1"},
+            session_id=sid,
+        )
+        tel2 = json.loads(tel2_raw)
+        assert st == 200 and tel2["ifwatch"]["total_flaps"] == 1
+
+        # Millennium-inspired Algorithmic Execution & TCA API
+        st, _, ex0_raw = _req(base, "/api/execution", session_id=sid)
+        ex0 = json.loads(ex0_raw)
+        assert st == 200 and ex0["result"]["strategy"] == "VWAP"
+
+        st, _, ex1_raw = _req(
+            base,
+            "/api/execution",
+            method="POST",
+            payload={"action": "run", "strategy": "IS", "side": "BUY", "pct_adv": 6.0},
+            session_id=sid,
+        )
+        ex1 = json.loads(ex1_raw)
+        assert st == 200 and ex1["result"]["strategy"] == "IS"
+        assert ex1["tca"]["orders"] >= 2
+
+        st, _, ex2_raw = _req(
+            base,
+            "/api/execution",
+            method="POST",
+            payload={
+                "action": "ab_test",
+                "arm_a_strategy": "VWAP",
+                "arm_a_dark": False,
+                "arm_b_strategy": "IS",
+                "arm_b_dark": True,
+                "n_orders": 32,
+            },
+            session_id=sid,
+        )
+        ex2 = json.loads(ex2_raw)
+        assert st == 200 and ex2["ab"]["cluster_test"]["p"] >= 0.0
+
         # TimingWheel API
         st, _, w0_raw = _req(base, "/api/wheel", session_id=sid)
         assert st == 200 and json.loads(w0_raw)["scheduled_count"] == 5

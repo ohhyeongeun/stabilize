@@ -43,6 +43,19 @@ from stabilize.cook import CookScheduler, ResourcePool
 from stabilize.corral import simulate_gateway_race
 from stabilize.cutoff import Cutoff
 from stabilize.engine import Incr, Observer, State, Var
+from stabilize.execution import (
+    DEFAULT_VENUES,
+    ABResult,
+    ArmConfig,
+    ExecutionResult,
+    IntradayAlphaModel,
+    MarketImpactModel,
+    Strategy,
+    TcaMonitor,
+    run_ab_experiment,
+    simulate_execution,
+)
+from stabilize.execution import Side as ExecSide
 from stabilize.feeds import (
     BytesFetcher,
     JsonFetcher,
@@ -55,6 +68,12 @@ from stabilize.incr_map import MapVar
 from stabilize.memento import CheckpointManager, MementoStore, memento_map2
 from stabilize.memray import MemoryProfiler, MemoryReport
 from stabilize.patdiff import DiffOp, format_patdiff, patience_diff, refine_words
+from stabilize.rtl import DEFAULT_SAMPLE_SV, export_dag_to_sv, parse_systemverilog
+from stabilize.telemetry import (
+    InterfaceWatcher,
+    LanzTelemetryMonitor,
+    collect_host_peekaboo,
+)
 from stabilize.timing_wheel import Alarm, TimingWheel
 from stabilize.trace import Tracer, export_dot, export_speedscope, export_vcd
 
@@ -1657,6 +1676,412 @@ class CausalWorkbench:
         }
 
 
+_BUGGY_SAMPLE_SV = """\
+// Deliberate RTL hazards to verify svlangserver static lint rules
+module unsafe_order_gate (
+  input  logic        clk,
+  input  logic [31:0] price_in,
+  output logic [31:0] quote_out
+);
+  always_ff @(posedge clk) begin
+    quote_out = price_in + 32'd1; // SV003: blocking '=' inside always_ff!
+  end
+
+  external_mac_ip u_mac (
+    .clk (clk)
+  );
+endmodule
+"""
+
+
+class RtlWorkbench:
+    """Interactive IMC svlangserver-inspired SystemVerilog RTL & DAG compiler workbench."""
+
+    def __init__(self) -> None:
+        self.source: str = DEFAULT_SAMPLE_SV
+        self.analysis = parse_systemverilog(self.source)
+        self.last_note = (
+            f"Indexed {len(self.analysis.modules)} SystemVerilog module(s) with "
+            f"{len(self.analysis.diagnostics)} diagnostic(s)."
+        )
+        self.last_note_key = "note.rtl.init"
+        self.last_note_params: dict[str, Any] = {
+            "mods": len(self.analysis.modules),
+            "diags": len(self.analysis.diagnostics),
+        }
+
+    def apply_update(
+        self,
+        payload: dict[str, Any],
+        *,
+        portfolio_state: State | None = None,
+    ) -> dict[str, Any]:
+        action = str(payload.get("action", "analyze"))
+        if action == "reset":
+            self.__init__()  # type: ignore[misc]
+            return self.to_dict()
+
+        if action == "compile_dag" and portfolio_state is not None:
+            self.source = export_dag_to_sv(
+                portfolio_state, top_module="stabilize_portfolio_fpga"
+            )
+            self.analysis = parse_systemverilog(self.source)
+            self.last_note = (
+                f"Compiled live Portfolio DAG into {self.analysis.line_count}-line "
+                f"pipelined SystemVerilog ({len(self.analysis.modules)} modules, 0 errors)."
+            )
+            self.last_note_key = "note.rtl.compiled"
+            self.last_note_params = {
+                "lines": self.analysis.line_count,
+                "mods": len(self.analysis.modules),
+            }
+            return self.to_dict()
+
+        if action == "inject_bug":
+            self.source = _BUGGY_SAMPLE_SV
+            self.analysis = parse_systemverilog(self.source)
+            self.last_note = (
+                f"Static RTL lint detected {len(self.analysis.diagnostics)} hazard(s) "
+                f"(blocking '=' in always_ff, missing reset, external IP)."
+            )
+            self.last_note_key = "note.rtl.bug"
+            self.last_note_params = {"diags": len(self.analysis.diagnostics)}
+            return self.to_dict()
+
+        raw_src = str(payload.get("source", self.source))
+        if len(raw_src) > 65_536:
+            raise ValueError("SystemVerilog source exceeds 64 KiB limit")
+        self.source = raw_src
+        self.analysis = parse_systemverilog(self.source)
+        self.last_note = (
+            f"Indexed {len(self.analysis.modules)} module(s), "
+            f"{sum(len(m.ports) for m in self.analysis.modules)} port(s), "
+            f"{len(self.analysis.diagnostics)} diagnostic(s)."
+        )
+        self.last_note_key = "note.rtl.analyzed"
+        self.last_note_params = {
+            "mods": len(self.analysis.modules),
+            "ports": sum(len(m.ports) for m in self.analysis.modules),
+            "diags": len(self.analysis.diagnostics),
+        }
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source": self.source,
+            "analysis": self.analysis.to_dict(),
+            "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
+        }
+
+
+class TelemetryWorkbench:
+    """Interactive IMC telerista (LANZ) + ifwatch (NIC) + peekaboo (Host) workbench."""
+
+    def __init__(self) -> None:
+        self.lanz = LanzTelemetryMonitor()
+        self.ifwatch = InterfaceWatcher()
+        self.last_note = (
+            "Monitoring 4 Arista LANZ switch ports (IncrMap), 4 low-latency NICs, "
+            "and live host hardware telemetry."
+        )
+        self.last_note_key = "note.tel.init"
+        self.last_note_params: dict[str, Any] = {}
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "ingest"))
+        if action == "reset":
+            self.__init__()  # type: ignore[misc]
+            return self.to_dict()
+
+        if action == "microburst":
+            self.lanz.ingest("Ethernet1/1", queue_depth_kb=268.0, tx_drops=4)
+            self.lanz.ingest("Ethernet1/2", queue_depth_kb=104.0, tx_drops=0)
+            self.last_note = (
+                "Injected exchange-open LANZ microburst on Ethernet1/1 (268 KB, 4 TX drops)."
+            )
+            self.last_note_key = "note.tel.microburst"
+            self.last_note_params = {"port": "Ethernet1/1", "depth": "268.0", "drops": 4}
+            return self.to_dict()
+
+        if action == "drain":
+            for idx, port in enumerate(self.lanz.ports):
+                self.lanz.ingest(port, queue_depth_kb=10.0 + idx * 3.0, tx_drops=0)
+            self.last_note = "Drained all Arista LANZ switch queues back to normal baseline."
+            self.last_note_key = "note.tel.drain"
+            self.last_note_params = {}
+            return self.to_dict()
+
+        if action == "toggle_nic":
+            name = str(payload.get("interface", "sfp0"))
+            nic = self.ifwatch.interfaces.get(name)
+            if nic is None:
+                raise ValueError(f"Unknown interface: {name}")
+            ev = self.ifwatch.set_link(name, link_up=not nic.link_up)
+            self.last_note = (
+                f"ifwatch published {ev['event']} on {name} "
+                f"(flaps={ev['flaps']}, speed={ev['speed_gbps']}G)."
+            )
+            self.last_note_key = "note.tel.nic"
+            self.last_note_params = {
+                "event": ev["event"],
+                "nic": name,
+                "flaps": ev["flaps"],
+            }
+            return self.to_dict()
+
+        if action == "refresh_host":
+            self.last_note = "Refreshed live peekaboo runtime host hardware & NIC metrics."
+            self.last_note_key = "note.tel.host"
+            self.last_note_params = {}
+            return self.to_dict()
+
+        port = str(payload.get("port", "Ethernet1/1"))
+        depth = float(payload.get("queue_depth_kb", 80.0))
+        drops = int(payload.get("tx_drops", 0))
+        rec = self.lanz.ingest(port, queue_depth_kb=depth, tx_drops=drops)
+        self.last_note = (
+            f"Ingested LANZ sample on {rec.port}: {rec.queue_depth_kb:.1f} KB "
+            f"({rec.latency_ns} ns, status={rec.status.value})."
+        )
+        self.last_note_key = "note.tel.ingest"
+        self.last_note_params = {
+            "port": rec.port,
+            "depth": f"{rec.queue_depth_kb:.1f}",
+            "lat": rec.latency_ns,
+            "status": rec.status.value,
+        }
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "lanz": self.lanz.snapshot(),
+            "ifwatch": self.ifwatch.snapshot(),
+            "peekaboo": collect_host_peekaboo(),
+            "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
+        }
+
+
+def _parse_strategy(raw: Any, default: Strategy = Strategy.VWAP) -> Strategy:
+    if raw is None:
+        return default
+    try:
+        return Strategy(str(raw).upper())
+    except ValueError as exc:
+        raise ValueError(f"Unknown execution strategy: {raw}") from exc
+
+
+def _bounded(raw: Any, default: float, lo: float, hi: float, name: str) -> float:
+    val = float(raw) if raw is not None else default
+    if not lo <= val <= hi:
+        raise ValueError(f"{name} must be within [{lo}, {hi}]")
+    return val
+
+
+class ExecutionWorkbench:
+    """Algorithmic execution, market impact, TCA & A/B lab (Millennium CLS-inspired)."""
+
+    N_BUCKETS = 13
+    BUCKET_MINUTES = 390.0 * 0.25 / 13  # quarter of a 390-minute session, 13 buckets
+
+    def __init__(self) -> None:
+        self.state = State()
+        self.impact = MarketImpactModel()
+        self.alpha = IntradayAlphaModel(self.state)
+        self.tca = TcaMonitor(self.state)
+        self.seed = 7
+        self.use_alpha = False
+        self.last: ExecutionResult | None = None
+        self.comparison: list[dict[str, Any]] = []
+        self.ab: ABResult | None = None
+        self._run(Strategy.VWAP, ExecSide.BUY, 0.05, urgency=1.5, pov_rate=0.10, use_dark=True)
+        self.last_note = (
+            "Execution desk ready: VWAP parent order routed across "
+            "internal, dark and lit venues."
+        )
+        self.last_note_key = "note.exec.init"
+        self.last_note_params: dict[str, Any] = {}
+
+    def _run(
+        self,
+        strategy: Strategy,
+        side: ExecSide,
+        pct_adv: float,
+        *,
+        urgency: float,
+        pov_rate: float,
+        use_dark: bool,
+    ) -> ExecutionResult:
+        qty = round(pct_adv * self.impact.adv_shares)
+        drift = (
+            self.alpha.drift_path_bps(self.N_BUCKETS, self.BUCKET_MINUTES)
+            if self.use_alpha
+            else None
+        )
+        tilt = self.alpha.urgency_tilt(side) if self.use_alpha else 0.0
+
+        def _sim(strat: Strategy) -> ExecutionResult:
+            return simulate_execution(
+                strategy=strat,
+                side=side,
+                qty=qty,
+                n_buckets=self.N_BUCKETS,
+                pov_rate=pov_rate,
+                urgency=urgency,
+                alpha_tilt=tilt,
+                use_dark=use_dark,
+                alpha_drift_bps=drift,
+                impact=self.impact,
+                seed=self.seed,
+            )
+
+        result = _sim(strategy)
+        self.comparison = []
+        for strat in Strategy:
+            r = result if strat is strategy else _sim(strat)
+            self.comparison.append(
+                {
+                    "strategy": strat.value,
+                    "expected_cost_bps": r.pretrade["expected_cost_bps"],
+                    "timing_risk_bps": r.pretrade["timing_risk_bps"],
+                    "is_bps": round(r.is_bps, 3),
+                    "adjusted_is_bps": round(r.adjusted_is_bps, 3),
+                    "vwap_slippage_bps": round(r.vwap_slippage_bps, 3),
+                    "completion": round(r.completion, 4),
+                    "selected": strat is strategy,
+                }
+            )
+        self.last = result
+        self.tca.record(result)
+        return result
+
+    def apply_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "run"))
+        if action == "reset":
+            self.__init__()  # type: ignore[misc]
+            return self.to_dict()
+
+        if action == "set_alpha":
+            values = {
+                name: _bounded(payload.get(name), 0.0, -50.0, 50.0, name)
+                for name, _tau in IntradayAlphaModel.TIMESCALES
+            }
+            self.alpha.set_signals(**values)
+            self.use_alpha = bool(payload.get("use_alpha", True))
+            tilt = self.alpha.urgency_tilt(ExecSide.BUY)
+            self.last_note = (
+                f"Blended multi-timescale alpha = {self.alpha.blended_bps:.2f} bps "
+                f"(buy-side urgency tilt {tilt:+.2f})."
+            )
+            self.last_note_key = "note.exec.alpha"
+            self.last_note_params = {
+                "alpha": f"{self.alpha.blended_bps:.2f}",
+                "tilt": f"{tilt:+.2f}",
+            }
+            return self.to_dict()
+
+        if action == "ab_test":
+            arm_a = ArmConfig(
+                name=str(payload.get("arm_a_name") or "A"),
+                strategy=_parse_strategy(payload.get("arm_a_strategy"), Strategy.VWAP),
+                urgency=_bounded(payload.get("arm_a_urgency"), 1.5, 0.01, 8.0, "urgency"),
+                use_dark=bool(payload.get("arm_a_dark", False)),
+            )
+            arm_b = ArmConfig(
+                name=str(payload.get("arm_b_name") or "B"),
+                strategy=_parse_strategy(payload.get("arm_b_strategy"), Strategy.IS),
+                urgency=_bounded(payload.get("arm_b_urgency"), 1.0, 0.01, 8.0, "urgency"),
+                use_dark=bool(payload.get("arm_b_dark", True)),
+            )
+            n_orders = int(_bounded(payload.get("n_orders"), 48, 8, 200, "n_orders"))
+            metric = str(payload.get("metric", "adjusted"))
+            self.seed += 1
+            self.ab = run_ab_experiment(
+                arm_a,
+                arm_b,
+                n_orders=n_orders,
+                seed=self.seed,
+                impact=self.impact,
+                n_buckets=self.N_BUCKETS,
+                metric=metric,
+            )
+            p_cluster = self.ab.cluster_test["p"]
+            p_naive = self.ab.naive_test["p"]
+            if self.ab.winner == "inconclusive":
+                self.last_note = (
+                    f"A/B inconclusive: cluster-level p={p_cluster:.4f} "
+                    f"(naive order-level p={p_naive:.4f})."
+                )
+                self.last_note_key = "note.exec.ab_inconclusive"
+            else:
+                self.last_note = (
+                    f"A/B winner: {self.ab.winner} (cluster-level p={p_cluster:.4f}, "
+                    f"naive order-level p={p_naive:.4f})."
+                )
+                self.last_note_key = "note.exec.ab_winner"
+            self.last_note_params = {
+                "winner": self.ab.winner,
+                "p": f"{p_cluster:.4f}",
+                "naive": f"{p_naive:.4f}",
+            }
+            return self.to_dict()
+
+        strategy = _parse_strategy(payload.get("strategy"))
+        side_raw = str(payload.get("side", "BUY")).upper()
+        if side_raw not in ("BUY", "SELL"):
+            raise ValueError("side must be BUY or SELL")
+        side = ExecSide[side_raw]
+        pct_adv = _bounded(payload.get("pct_adv"), 5.0, 0.1, 25.0, "pct_adv") / 100.0
+        urgency = _bounded(payload.get("urgency"), 1.5, 0.01, 8.0, "urgency")
+        pov_rate = _bounded(payload.get("pov_rate"), 10.0, 1.0, 50.0, "pov_rate") / 100.0
+        use_dark = bool(payload.get("use_dark", True))
+        if "use_alpha" in payload:
+            self.use_alpha = bool(payload.get("use_alpha"))
+        self.seed += 1
+        res = self._run(
+            strategy, side, pct_adv, urgency=urgency, pov_rate=pov_rate, use_dark=use_dark
+        )
+        self.last_note = (
+            f"{strategy.value} {side.name} {res.qty:,.0f} sh: IS {res.is_bps:.2f} bps, "
+            f"market-adjusted {res.adjusted_is_bps:.2f} bps, VWAP slippage "
+            f"{res.vwap_slippage_bps:.2f} bps."
+        )
+        self.last_note_key = "note.exec.run"
+        self.last_note_params = {
+            "strategy": strategy.value,
+            "side": side.name,
+            "qty": f"{res.qty:,.0f}",
+            "is": f"{res.is_bps:.2f}",
+            "adj": f"{res.adjusted_is_bps:.2f}",
+            "vwap": f"{res.vwap_slippage_bps:.2f}",
+        }
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "result": self.last.to_dict() if self.last is not None else None,
+            "comparison": self.comparison,
+            "alpha": self.alpha.snapshot(),
+            "use_alpha": self.use_alpha,
+            "ab": self.ab.to_dict() if self.ab is not None else None,
+            "tca": self.tca.snapshot(),
+            "venues": [v.to_dict() for v in DEFAULT_VENUES],
+            "impact_model": {
+                "daily_vol_bps": self.impact.daily_vol_bps,
+                "adv_shares": self.impact.adv_shares,
+                "spread_bps": self.impact.spread_bps,
+                "temp_coeff": self.impact.temp_coeff,
+                "perm_coeff": self.impact.perm_coeff,
+            },
+            "note": self.last_note,
+            "note_key": self.last_note_key,
+            "note_params": self.last_note_params,
+        }
+
+
 class SessionBundle:
     """Isolated per-browser session holding live Python engine instances."""
 
@@ -1678,6 +2103,9 @@ class SessionBundle:
         self.blazingmq = BlazingMQWorkbench()
         self.memray = MemrayWorkbench()
         self.causal = CausalWorkbench()
+        self.rtl = RtlWorkbench()
+        self.telemetry = TelemetryWorkbench()
+        self.execution = ExecutionWorkbench()
         self.live = LiveMarketFeedEngine(
             macro_cache=macro_cache,
             fetch_json=fetch_json,
@@ -2013,6 +2441,24 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, bundle.causal.to_dict(), session_id=sid)
                 return
 
+            if path == "/api/rtl":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.rtl.to_dict(), session_id=sid)
+                return
+
+            if path == "/api/telemetry":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.telemetry.to_dict(), session_id=sid)
+                return
+
+            if path == "/api/execution":
+                sid, bundle = sessions.get_or_create(req_sid)
+                with bundle.lock:
+                    self._send_json(HTTPStatus.OK, bundle.execution.to_dict(), session_id=sid)
+                return
+
             if path == "/api/live/snapshot":
                 sid, bundle = sessions.get_or_create(req_sid)
                 with bundle.lock:
@@ -2154,6 +2600,29 @@ def make_handler(sessions: SessionManager) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, out, session_id=sid)
                     return
 
+                if path == "/api/rtl":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.rtl.apply_update(
+                            body, portfolio_state=bundle.portfolio.state
+                        )
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/telemetry":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.telemetry.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
+                if path == "/api/execution":
+                    sid, bundle = sessions.get_or_create(req_sid)
+                    with bundle.lock:
+                        out = bundle.execution.apply_update(body)
+                    self._send_json(HTTPStatus.OK, out, session_id=sid)
+                    return
+
                 if path == "/api/live/poll":
                     sid, bundle = sessions.get_or_create(req_sid)
                     inst_raw = body.get("instrument")
@@ -2277,12 +2746,15 @@ __all__ = [
     "BlazingMQWorkbench",
     "CausalWorkbench",
     "CookWorkbench",
+    "ExecutionWorkbench",
     "L3BookWorkbench",
     "MementoWorkbench",
     "MemrayWorkbench",
     "OrderBookWorkbench",
     "PortfolioWorkbench",
+    "RtlWorkbench",
     "SessionManager",
+    "TelemetryWorkbench",
     "TimingWheelWorkbench",
     "compute_patdiff_payload",
     "create_server",

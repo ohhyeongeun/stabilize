@@ -10,13 +10,13 @@
 
 **Python용 글리치-프리 자가조정 증분 연산(Self-Adjusting Computation) 엔진** — 동적 증분 DAG, 차분 전파 L2/L3 오더북(`IncrMap` · `L3BookBuilder`), 계층형 타이밍 휠(`TimingWheel`), 타입 안전 Python Alert DSL · 메타 알람, 결정론적 구조적 동시성(`corral`), 지배 자원 공정성 스케줄러(`Cook` DRF), SHA-256 내용 주소 프로비넌스 · FastFreeze 체크포인트(`memento`), 맥락 진단 단언(`marbles`), 고신뢰 메시지 브로커(`blazingmq`), 고수위 메모리 프로파일러 · 예산 가드(`memray`), 비정상성 시계열 인과 DAG 탐색(`causal`), Patience Diff, 스냅샷 기대치 테스트, 실시간 금융 API 스트리밍 및 10-탭 인터랙티브 웹 워크벤치를 제공합니다.
 
-[Jane Street (`github.com/janestreet`)](https://github.com/janestreet), [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading), [Two Sigma (`github.com/twosigma`)](https://github.com/twosigma), [Bloomberg (`github.com/bloomberg`)](https://github.com/bloomberg)의 오픈소스 엔지니어링 철학을 통합하여, **외부 런타임 의존성 0개**의 순수 엄격 타입 Python 3.10+로 구현했습니다.
+[Jane Street (`github.com/janestreet`)](https://github.com/janestreet), [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading), [Two Sigma (`github.com/twosigma`)](https://github.com/twosigma), [Bloomberg (`github.com/bloomberg`)](https://github.com/bloomberg), [IMC Trading (`github.com/imc-trading`)](https://github.com/imc-trading)의 오픈소스 엔지니어링 철학과 Millennium Execution Services의 알고리즘 체결·TCA 연구 개념을 통합하여, **외부 런타임 의존성 0개**의 순수 엄격 타입 Python 3.10+로 구현했습니다.
 
 ---
 
 ## 라이브 인터랙티브 웹 워크벤치
 
-브라우저에서 실제 Python `stabilize` 엔진과 [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub)의 무인증 공식 금융 API 실시간 스트림이 구동되는 10개 워크벤치(한국어·영어·중국어 실시간 전환 지원)를 바로 체험해 볼 수 있습니다:
+브라우저에서 실제 Python `stabilize` 엔진과 [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub)의 무인증 공식 금융 API 실시간 스트림이 구동되는 12개 워크벤치(한국어·영어·중국어 실시간 전환 지원)를 바로 체험해 볼 수 있습니다:
 
 - **라이브 사이트:** https://stabilize-workbench-4t5wmjiylq-de.a.run.app/?lang=ko
 

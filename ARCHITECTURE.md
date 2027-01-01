@@ -1,6 +1,6 @@
 # Architecture & Algorithmic Invariants
 
-This document details the internal algorithms and structural invariants of `stabilize`, modeled after Jane Street's [`incremental`](https://github.com/janestreet/incremental), [`incr_map`](https://github.com/janestreet/incr_map), [`core`](https://github.com/janestreet/core) (`Timing_wheel`), and [`patdiff`](https://github.com/janestreet/patdiff), upgraded with Hudson River Trading's [`wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop), [`heracles-ql`](https://github.com/hudson-trading/heracles-ql), [`corral`](https://github.com/hudson-trading/corral), [`chronon`](https://github.com/hudson-trading/chronon), and [`wavetools`](https://github.com/hudson-trading/wavetools), live zero-key financial API connectors from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub), Two Sigma's [`Cook`](https://github.com/twosigma/Cook), [`memento`](https://github.com/twosigma/memento) / [`uberjob`](https://github.com/twosigma/uberjob), [`fastfreeze`](https://github.com/twosigma/fastfreeze), and [`marbles`](https://github.com/twosigma/marbles), and Bloomberg's [`blazingmq`](https://github.com/bloomberg/blazingmq), [`memray`](https://github.com/bloomberg/memray) / [`pytest-memray`](https://github.com/bloomberg/pytest-memray), and [`causal-ts`](https://github.com/bloomberg/causal-ts).
+This document details the internal algorithms and structural invariants of `stabilize`, modeled after Jane Street's [`incremental`](https://github.com/janestreet/incremental), [`incr_map`](https://github.com/janestreet/incr_map), [`core`](https://github.com/janestreet/core) (`Timing_wheel`), and [`patdiff`](https://github.com/janestreet/patdiff), upgraded with Hudson River Trading's [`wwhrt-bookbuilder-workshop`](https://github.com/hudson-trading/wwhrt-bookbuilder-workshop), [`heracles-ql`](https://github.com/hudson-trading/heracles-ql), [`corral`](https://github.com/hudson-trading/corral), [`chronon`](https://github.com/hudson-trading/chronon), and [`wavetools`](https://github.com/hudson-trading/wavetools), live zero-key financial API connectors from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub), Two Sigma's [`Cook`](https://github.com/twosigma/Cook), [`memento`](https://github.com/twosigma/memento) / [`uberjob`](https://github.com/twosigma/uberjob), [`fastfreeze`](https://github.com/twosigma/fastfreeze), and [`marbles`](https://github.com/twosigma/marbles), and Bloomberg's [`blazingmq`](https://github.com/bloomberg/blazingmq), [`memray`](https://github.com/bloomberg/memray) / [`pytest-memray`](https://github.com/bloomberg/pytest-memray), [`causal-ts`](https://github.com/bloomberg/causal-ts), IMC Trading's [`svlangserver`](https://github.com/imc-trading/svlangserver), [`telerista`](https://github.com/imc-trading/telerista), [`ifwatch`](https://github.com/imc-trading/ifwatch), and [`peekaboo`](https://github.com/imc-trading/peekaboo), and Millennium Execution Services algorithmic execution & TCA research concepts.
 
 ---
 
@@ -198,3 +198,24 @@ Inspired by Bloomberg's [`causal-ts`](https://github.com/bloomberg/causal-ts), `
 
 
 
+
+## 18. SystemVerilog RTL Analyzer & DAG-to-HDL Compiler (`stabilize.rtl`)
+
+Inspired by IMC Trading's [`svlangserver`](https://github.com/imc-trading/svlangserver), `stabilize.rtl` indexes SystemVerilog `module` / `interface` / `package` blocks, ANSI ports, parameters, and submodule instantiations, runs static RTL lint rules (`SV001`–`SV006`), builds the top-down instantiation hierarchy tree, and compiles any live `stabilize.State` DAG into a height-pipelined FPGA SystemVerilog module (`dag_stage_cell` + top module).
+
+## 19. Switch LANZ Microbursts, NIC Watcher & Host Telemetry (`stabilize.telemetry`)
+
+Inspired by IMC Trading's [`telerista`](https://github.com/imc-trading/telerista), [`ifwatch`](https://github.com/imc-trading/ifwatch), and [`peekaboo`](https://github.com/imc-trading/peekaboo):
+
+- `LanzTelemetryMonitor` stores per-port Arista LANZ queue readings in a `MapVar` and maintains total queue depth, TX drops, and congested port count in $O(|\Delta|)$ via `IncrMap.unordered_fold`.
+- `InterfaceWatcher` tracks low-latency NIC operstate and flaps, publishes netlink-style events to a `BROADCAST` `BlazingQueue`, and generates Patience Diffs across state transitions.
+- `collect_host_peekaboo` inspects read-only OS/CPU/RAM/NIC runtime telemetry with zero external dependencies.
+
+## 20. Algorithmic Execution, Market Impact, TCA & A/B Lab (`stabilize.execution`)
+
+Inspired by Millennium's *Central Liquidity Strategies / Execution Services* quantitative research domain:
+
+- `build_schedule` generates TWAP, U-shaped VWAP, POV, and Almgren–Chriss IS trajectories with optional alpha-driven urgency tilt.
+- `MarketImpactModel` combines temporary impact ($\eta\sigma p^{0.6}$), permanent impact ($\gamma\sigma Q/V$), and the square-root law for pre-trade cost and timing-risk estimation.
+- `simulate_execution` routes child orders across internal crossing, mid-point dark pools, and lit venues with per-venue information leakage, producing exact additive Perold implementation shortfall attribution (alpha, timing, permanent, leakage, spread, temporary, fees, opportunity).
+- `IntradayAlphaModel` blends multi-timescale decaying signals inside a `stabilize.State` DAG; `run_ab_experiment` performs cluster-randomised Welch *t*-tests on correlated symbol-day parent orders alongside the naive order-level test; `TcaMonitor` maintains an $O(|\Delta|)$ `IncrMap` blotter.

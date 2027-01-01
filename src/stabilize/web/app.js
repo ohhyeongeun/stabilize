@@ -22,6 +22,9 @@ let mementoState = null;
 let bmqState = null;
 let memrayState = null;
 let causalState = null;
+let rtlState = null;
+let telemetryState = null;
+let execState = null;
 let diffState = null;
 let benchState = null;
 let selectedCycleIdx = 0;
@@ -161,6 +164,9 @@ function applyLanguage(lang) {
   if (bmqState) renderBlazingMQ(bmqState);
   if (memrayState) renderMemray(memrayState);
   if (causalState) renderCausal(causalState);
+  if (rtlState) renderRtl(rtlState);
+  if (telemetryState) renderTelemetry(telemetryState);
+  if (execState) renderExecution(execState);
   if (diffState) renderDiffResult(diffState);
   if (benchState) renderBenchResult(benchState);
 }
@@ -2198,6 +2204,498 @@ function initCausalTab() {
   });
 }
 
+/* ---------------- Tab 9: FPGA RTL & Switch Telemetry (IMC Trading) ---------------- */
+
+function formatHierarchyTree(nodes, prefix = "") {
+  const lines = [];
+  nodes.forEach((n, idx) => {
+    const isLast = idx === nodes.length - 1;
+    const branch = prefix ? (isLast ? "└─ " : "├─ ") : "";
+    const tag = n.external ? " [external]" : ` (${n.port_count || 0} ports)`;
+    lines.push(`${prefix}${branch}${n.instance} : ${n.module}${tag}`);
+    if (n.children && n.children.length) {
+      const nextPrefix = prefix + (prefix ? (isLast ? "   " : "│  ") : "  ");
+      lines.push(...formatHierarchyTree(n.children, nextPrefix));
+    }
+  });
+  return lines;
+}
+
+function renderRtl(data) {
+  rtlState = data;
+  const an = data.analysis;
+  const s = an.summary;
+  const kpis = [
+    [t("rtl.kpiMods"), String(s.module_count), "accent-cobalt"],
+    [t("rtl.kpiPorts"), String(s.port_count), ""],
+    [t("rtl.kpiTop"), (an.top_modules && an.top_modules[0]) || "—", "accent-emerald"],
+    [
+      t("rtl.kpiDiags"),
+      `${s.error_count}E / ${s.warning_count}W`,
+      s.error_count > 0 || s.warning_count > 0 ? "accent-amber" : "accent-emerald",
+    ],
+  ];
+  document.getElementById("rtl-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+  document.getElementById("rtl-note").textContent = formatServerNote(data);
+  const srcEl = document.getElementById("rtl-source");
+  if (document.activeElement !== srcEl) {
+    srcEl.value = data.source || "";
+  }
+
+  const treeLines = formatHierarchyTree(an.hierarchy || []);
+  document.getElementById("rtl-hierarchy").textContent = treeLines.join("\n") || "—";
+
+  document.getElementById("rtl-mods-body").innerHTML = (an.modules || [])
+    .map((m) => {
+      const blocks = [
+        m.has_always_ff ? "always_ff" : "",
+        m.has_always_comb ? "always_comb" : "",
+      ]
+        .filter(Boolean)
+        .join(", ") || "structural";
+      return (
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(m.name)}</th>` +
+        `<td class="mono muted">${escapeHtml(m.kind)}</td>` +
+        `<td class="mono">${(m.ports || []).length}</td>` +
+        `<td class="mono muted">${escapeHtml(blocks)}</td>` +
+        `</tr>`
+      );
+    })
+    .join("");
+
+  const dEl = document.getElementById("rtl-diags");
+  if (!an.diagnostics || !an.diagnostics.length) {
+    dEl.innerHTML = `<div class="muted">${escapeHtml(t("rtl.noDiags"))}</div>`;
+  } else {
+    dEl.innerHTML = an.diagnostics
+      .map((d) => {
+        const cls = d.severity === "error" ? "badge-firing" : d.severity === "warning" ? "badge-pending" : "badge-cached";
+        return (
+          `<div class="fired-row"><span class="badge ${cls}">${escapeHtml(d.code)}</span> ` +
+          `<strong>${escapeHtml(d.module)}:${d.line}</strong> · ${escapeHtml(d.message)}</div>`
+        );
+      })
+      .join("");
+  }
+}
+
+function initRtlTab() {
+  document.getElementById("rtl-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const data = await apiFetch("/api/rtl", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "analyze",
+        source: document.getElementById("rtl-source").value,
+      }),
+    });
+    renderRtl(data);
+    announce(formatServerNote(data));
+  });
+
+  document.querySelectorAll("[data-rtl-action]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.getAttribute("data-rtl-action");
+      const data = await apiFetch("/api/rtl", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      renderRtl(data);
+      announce(formatServerNote(data));
+    });
+  });
+}
+
+function renderTelemetry(data) {
+  telemetryState = data;
+  const lz = data.lanz;
+  const sum = lz.summary;
+  const ifw = data.ifwatch;
+  const host = data.peekaboo || {};
+  const kpis = [
+    [
+      t("tel.kpiPeakLat"),
+      `${sum.peak_latency_ns.toLocaleString()} ns`,
+      sum.peak_latency_ns > 1500 ? "accent-amber" : "accent-cobalt",
+    ],
+    [t("tel.kpiDepth"), `${sum.total_depth_kb} KB`, ""],
+    [
+      t("tel.kpiDrops"),
+      `${sum.total_drops} / ${sum.congested_ports}`,
+      sum.total_drops > 0 || sum.congested_ports > 0 ? "accent-amber" : "accent-emerald",
+    ],
+    [
+      t("tel.kpiNics"),
+      `${ifw.up_count}/${(ifw.interfaces || []).length} (${ifw.total_flaps})`,
+      ifw.up_count < (ifw.interfaces || []).length ? "accent-amber" : "accent-emerald",
+    ],
+  ];
+  document.getElementById("tel-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+  document.getElementById("tel-note").textContent = formatServerNote(data);
+
+  document.getElementById("tel-ports-body").innerHTML = (lz.ports || [])
+    .map((p) => {
+      const cls =
+        p.status === "MICROBURST"
+          ? "badge-firing"
+          : p.status === "CONGESTED"
+            ? "badge-pending"
+            : "badge-ok";
+      return (
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(p.port)}</th>` +
+        `<td class="mono">${p.queue_depth_kb} KB</td>` +
+        `<td class="mono">${p.latency_ns} ns</td>` +
+        `<td class="mono">${p.tx_drops}</td>` +
+        `<td><span class="badge ${cls}">${escapeHtml(p.status)}</span></td>` +
+        `</tr>`
+      );
+    })
+    .join("");
+
+  const nBody = document.getElementById("tel-nics-body");
+  nBody.innerHTML = (ifw.interfaces || [])
+    .map(
+      (n) =>
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(n.name)}</th>` +
+        `<td class="mono muted">${escapeHtml(n.driver)}</td>` +
+        `<td class="mono">${n.speed_gbps}G</td>` +
+        `<td class="mono">${n.flaps}</td>` +
+        `<td><button type="button" class="btn-mini" data-toggle-nic="${escapeHtml(n.name)}">` +
+        `<span class="badge ${n.link_up ? "badge-ok" : "badge-firing"}">${escapeHtml(n.link_up ? t("tel.up") : t("tel.down"))}</span>` +
+        `</button></td></tr>`
+    )
+    .join("");
+
+  nBody.querySelectorAll("[data-toggle-nic]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const nic = btn.getAttribute("data-toggle-nic");
+      const next = await apiFetch("/api/telemetry", {
+        method: "POST",
+        body: JSON.stringify({ action: "toggle_nic", interface: nic }),
+      });
+      renderTelemetry(next);
+      announce(formatServerNote(next));
+    });
+  });
+
+  document.getElementById("tel-patdiff").textContent = ifw.patdiff || t("tel.noDiff");
+
+  const memStr =
+    host.mem_total_mib !== null && host.mem_total_mib !== undefined
+      ? `${host.mem_avail_mib} / ${host.mem_total_mib} MiB (${host.mem_used_pct}% used)`
+      : "—";
+  const loadStr = Array.isArray(host.load_avg) ? host.load_avg.join(" / ") : "—";
+  const hostNics = (host.host_nics || [])
+    .map((x) => `${x.name}:${x.operstate}(mtu=${x.mtu})`)
+    .join(", ");
+  document.getElementById("tel-host-box").innerHTML = [
+    `OS: ${host.os || "?"} ${host.release || ""} (${host.machine || "?"}) · Python ${host.python_version || "?"}`,
+    `CPUs: ${host.cpu_count || 1} · Load Avg (1/5/15m): ${loadStr}`,
+    `Memory: ${memStr}`,
+    `Runtime NICs: ${hostNics || "—"}`,
+  ]
+    .map((line) => `<div class="fired-row">${escapeHtml(line)}</div>`)
+    .join("");
+}
+
+function initTelemetryTab() {
+  document.getElementById("tel-lanz-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const data = await apiFetch("/api/telemetry", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "ingest",
+        port: document.getElementById("tel-port").value,
+        queue_depth_kb: Number(document.getElementById("tel-depth").value),
+        tx_drops: Number(document.getElementById("tel-drops").value),
+      }),
+    });
+    renderTelemetry(data);
+    announce(formatServerNote(data));
+  });
+
+  document.querySelectorAll("[data-tel-action]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.getAttribute("data-tel-action");
+      const data = await apiFetch("/api/telemetry", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      renderTelemetry(data);
+      announce(formatServerNote(data));
+    });
+  });
+}
+
+
+/* ---------------- Algo Execution & TCA Tab (Millennium CLS-inspired) ---------------- */
+
+function renderExecution(data) {
+  execState = data;
+  const r = data.result;
+  if (!r) return;
+
+  const darkPct = (r.venues || [])
+    .filter((v) => v.kind !== "LIT")
+    .reduce((acc, v) => acc + v.pct, 0);
+
+  const kpis = [
+    [
+      t("exec.kpiIs"),
+      `${r.is_bps.toFixed(2)} bps`,
+      r.is_bps > 10 ? "accent-amber" : "accent-cobalt",
+    ],
+    [
+      t("exec.kpiAdj"),
+      `${r.adjusted_is_bps.toFixed(2)} bps`,
+      r.adjusted_is_bps > 8 ? "accent-amber" : "accent-emerald",
+    ],
+    [
+      t("exec.kpiVwap"),
+      `${r.vwap_slippage_bps.toFixed(2)} bps`,
+      Math.abs(r.vwap_slippage_bps) > 10 ? "accent-amber" : "",
+    ],
+    [
+      t("exec.kpiDark"),
+      `${darkPct.toFixed(1)}%`,
+      darkPct > 0 ? "accent-emerald" : "",
+    ],
+  ];
+  document.getElementById("exec-kpis").innerHTML = kpis
+    .map(
+      ([label, val, cls]) =>
+        `<div class="kpi-cell"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-val ${cls}">${escapeHtml(val)}</div></div>`
+    )
+    .join("");
+  document.getElementById("exec-note").textContent = formatServerNote(data);
+
+  const attrLabels = [
+    ["alpha", t("exec.attrAlpha")],
+    ["timing", t("exec.attrTiming")],
+    ["permanent", t("exec.attrPermanent")],
+    ["leakage", t("exec.attrLeakage")],
+    ["spread", t("exec.attrSpread")],
+    ["temporary", t("exec.attrTemporary")],
+    ["fees", t("exec.attrFees")],
+    ["opportunity", t("exec.attrOpportunity")],
+  ];
+  const maxAbs = Math.max(
+    1,
+    ...attrLabels.map(([k]) => Math.abs((r.attribution && r.attribution[k]) || 0))
+  );
+  document.getElementById("exec-attr").innerHTML = attrLabels
+    .map(([k, label]) => {
+      const val = (r.attribution && r.attribution[k]) || 0;
+      const pct = Math.min(100, Math.round((Math.abs(val) / maxAbs) * 100));
+      const fillCls = val > 0 ? "bench-bar-fill-naive" : "bench-bar-fill-incr";
+      return (
+        `<div class="bench-bar-row">` +
+        `<div class="bench-bar-meta"><span>${escapeHtml(label)}</span>` +
+        `<span class="mono">${val >= 0 ? "+" : ""}${val.toFixed(3)} bps</span></div>` +
+        `<div class="progress-track"><div class="${fillCls}" style="width:${pct}%"></div></div>` +
+        `</div>`
+      );
+    })
+    .join("");
+
+  document.getElementById("exec-venues-body").innerHTML = (r.venues || [])
+    .map((v) => {
+      const cls =
+        v.kind === "INTERNAL"
+          ? "badge-ok"
+          : v.kind === "DARK"
+            ? "badge-pending"
+            : "badge-inactive";
+      return (
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(v.venue)}</th>` +
+        `<td><span class="badge ${cls}">${escapeHtml(v.kind)}</span></td>` +
+        `<td class="mono">${Number(v.qty).toLocaleString()}</td>` +
+        `<td class="mono">${v.pct.toFixed(1)}%</td>` +
+        `<td class="mono">${v.fills}</td>` +
+        `<td class="mono">${v.fee_bps.toFixed(2)}</td>` +
+        `</tr>`
+      );
+    })
+    .join("");
+
+  document.getElementById("exec-sched-body").innerHTML = (r.schedule || [])
+    .map(
+      (b) =>
+        `<tr>` +
+        `<th scope="row" class="mono">#${b.bucket + 1}</th>` +
+        `<td class="mono">${Number(b.market_volume).toLocaleString()}</td>` +
+        `<td class="mono">${Number(b.planned).toLocaleString()}</td>` +
+        `<td class="mono">${b.dark_pct.toFixed(1)}%</td>` +
+        `<td class="mono">${b.participation_pct.toFixed(2)}%</td>` +
+        `<td class="mono">${b.mid.toFixed(4)}</td>` +
+        `</tr>`
+    )
+    .join("");
+
+  document.getElementById("exec-cmp-body").innerHTML = (data.comparison || [])
+    .map(
+      (c) =>
+        `<tr${c.selected ? ' class="row-highlight"' : ""}>` +
+        `<th scope="row" class="mono">${escapeHtml(c.strategy)}</th>` +
+        `<td class="mono">${c.expected_cost_bps.toFixed(2)} bps</td>` +
+        `<td class="mono">${c.timing_risk_bps.toFixed(2)} bps</td>` +
+        `<td class="mono">${c.is_bps.toFixed(2)} bps</td>` +
+        `<td class="mono">${c.adjusted_is_bps.toFixed(2)} bps</td>` +
+        `<td class="mono">${(c.completion * 100).toFixed(1)}%</td>` +
+        `</tr>`
+    )
+    .join("");
+
+  const al = data.alpha || {};
+  const contribs = al.contributions || {};
+  document.getElementById("exec-alpha-box").textContent =
+    `${t("exec.alphaBlended")}: ${Number(al.blended_bps || 0).toFixed(2)} bps  |  ` +
+    Object.entries(contribs)
+      .map(([k, v]) => `${k}=${Number(v).toFixed(2)}`)
+      .join("  ");
+  const alphaCheck = document.getElementById("exec-alpha-on");
+  if (alphaCheck) alphaCheck.checked = Boolean(data.use_alpha);
+
+  const ab = data.ab;
+  if (!ab) {
+    document.getElementById("exec-ab-stats").textContent = t("exec.abEmpty");
+    document.getElementById("exec-ab-body").innerHTML = "";
+  } else {
+    const ct = ab.cluster_test;
+    const nt = ab.naive_test;
+    const winLabel =
+      ab.winner === "inconclusive" ? t("exec.abInconclusive") : ab.winner;
+    document.getElementById("exec-ab-stats").textContent =
+      `${t("exec.abCluster")}: t=${ct.t.toFixed(3)}, df=${ct.df.toFixed(1)}, p=${ct.p.toFixed(4)}
+` +
+      `${t("exec.abNaive")}: t=${nt.t.toFixed(3)}, df=${nt.df.toFixed(1)}, p=${nt.p.toFixed(4)}
+` +
+      `${t("exec.abWinner")}: ${winLabel}`;
+    const rows = [
+      ["A", ab.arm_a, ab.arms.A],
+      ["B", ab.arm_b, ab.arms.B],
+    ];
+    document.getElementById("exec-ab-body").innerHTML = rows
+      .map(
+        ([tag, cfg, st]) =>
+          `<tr>` +
+          `<th scope="row" class="mono">${tag}</th>` +
+          `<td class="mono">${escapeHtml(cfg.strategy)} (${escapeHtml(cfg.use_dark ? t("exec.darkYes") : t("exec.darkNo"))})</td>` +
+          `<td class="mono">${Math.round(st.orders)}</td>` +
+          `<td class="mono">${Math.round(st.clusters)}</td>` +
+          `<td class="mono">${st.mean_bps.toFixed(3)}</td>` +
+          `<td class="mono">${st.std_bps.toFixed(3)}</td>` +
+          `</tr>`
+      )
+      .join("");
+  }
+
+  const tca = data.tca || {};
+  document.getElementById("exec-blotter-body").innerHTML = (tca.blotter || [])
+    .map(
+      (o) =>
+        `<tr>` +
+        `<th scope="row" class="mono">${escapeHtml(o.order_id)}</th>` +
+        `<td class="mono">${escapeHtml(o.strategy)}</td>` +
+        `<td class="mono">${escapeHtml(o.side)}</td>` +
+        `<td class="mono">$${(o.notional / 1e6).toFixed(2)}M</td>` +
+        `<td class="mono">${o.is_bps.toFixed(2)} bps</td>` +
+        `<td class="mono">${o.dark_pct.toFixed(1)}%</td>` +
+        `</tr>`
+    )
+    .join("");
+  document.getElementById("exec-tca-strat").textContent = (tca.by_strategy || [])
+    .map((x) => `${x.strategy}: n=${x.orders}, wavg IS=${x.wavg_is_bps.toFixed(2)} bps`)
+    .join("  |  ");
+}
+
+function initExecutionTab() {
+  document.getElementById("exec-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const data = await apiFetch("/api/execution", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "run",
+        strategy: document.getElementById("exec-strategy").value,
+        side: document.getElementById("exec-side").value,
+        pct_adv: Number(document.getElementById("exec-qty").value),
+        urgency: Number(document.getElementById("exec-urgency").value),
+        pov_rate: Number(document.getElementById("exec-pov").value),
+        use_dark: document.getElementById("exec-dark").checked,
+        use_alpha: document.getElementById("exec-alpha-on").checked,
+      }),
+    });
+    renderExecution(data);
+    announce(formatServerNote(data));
+  });
+
+  document.getElementById("exec-alpha-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const data = await apiFetch("/api/execution", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "set_alpha",
+        ofi_1m: Number(document.getElementById("alpha-ofi").value),
+        reversion_5m: Number(document.getElementById("alpha-rev").value),
+        momentum_30m: Number(document.getElementById("alpha-mom").value),
+        use_alpha: true,
+      }),
+    });
+    renderExecution(data);
+    announce(formatServerNote(data));
+  });
+
+  document.getElementById("exec-ab-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const aStrat = document.getElementById("ab-a-strategy").value;
+    const bStrat = document.getElementById("ab-b-strategy").value;
+    const aDark = document.getElementById("ab-a-dark").checked;
+    const bDark = document.getElementById("ab-b-dark").checked;
+    const data = await apiFetch("/api/execution", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "ab_test",
+        arm_a_name: `A:${aStrat}${aDark ? "+dark" : ""}`,
+        arm_a_strategy: aStrat,
+        arm_a_dark: aDark,
+        arm_b_name: `B:${bStrat}${bDark ? "+dark" : ""}`,
+        arm_b_strategy: bStrat,
+        arm_b_dark: bDark,
+        n_orders: Number(document.getElementById("ab-orders").value),
+        metric: document.getElementById("ab-metric").value,
+      }),
+    });
+    renderExecution(data);
+    announce(formatServerNote(data));
+  });
+
+  document.querySelectorAll("[data-exec-action]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.getAttribute("data-exec-action");
+      const data = await apiFetch("/api/execution", {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+      renderExecution(data);
+      announce(formatServerNote(data));
+    });
+  });
+}
+
 /* ---------------- Bootstrap ---------------- */
 
 async function bootstrap() {
@@ -2216,6 +2714,9 @@ async function bootstrap() {
   initBlazingMQTab();
   initMemrayTab();
   initCausalTab();
+  initRtlTab();
+  initTelemetryTab();
+  initExecutionTab();
   initDiffTab();
   initBenchTab();
 
@@ -2225,18 +2726,33 @@ async function bootstrap() {
     renderPortfolio(pData);
     updateExportLinks();
 
-    const [bData, l3Data, wData, alData, ckData, memData, bmqData, mrData, csData] =
-      await Promise.all([
-        apiFetch("/api/orderbook"),
-        apiFetch("/api/l3book"),
-        apiFetch("/api/wheel"),
-        apiFetch("/api/alerts"),
-        apiFetch("/api/cook"),
-        apiFetch("/api/memento"),
-        apiFetch("/api/blazingmq"),
-        apiFetch("/api/memray"),
-        apiFetch("/api/causal"),
-      ]);
+    const [
+      bData,
+      l3Data,
+      wData,
+      alData,
+      ckData,
+      memData,
+      bmqData,
+      mrData,
+      csData,
+      rtlData,
+      telData,
+      execData,
+    ] = await Promise.all([
+      apiFetch("/api/orderbook"),
+      apiFetch("/api/l3book"),
+      apiFetch("/api/wheel"),
+      apiFetch("/api/alerts"),
+      apiFetch("/api/cook"),
+      apiFetch("/api/memento"),
+      apiFetch("/api/blazingmq"),
+      apiFetch("/api/memray"),
+      apiFetch("/api/causal"),
+      apiFetch("/api/rtl"),
+      apiFetch("/api/telemetry"),
+      apiFetch("/api/execution"),
+    ]);
     renderOrderBook(bData);
     renderL3Book(l3Data);
     renderWheel(wData);
@@ -2246,6 +2762,9 @@ async function bootstrap() {
     renderBlazingMQ(bmqData);
     renderMemray(mrData);
     renderCausal(csData);
+    renderRtl(rtlData);
+    renderTelemetry(telData);
+    renderExecution(execData);
 
     await Promise.all([runCorralSimulation(), runPatdiff()]);
 

@@ -5,6 +5,26 @@ All notable changes to `stabilize` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2027-01-01
+
+### Added
+- **IMC Trading-inspired FPGA RTL & Low-Latency Telemetry (`stabilize.rtl`, `stabilize.telemetry`)**:
+  - `parse_systemverilog` (`svlangserver`-inspired) — indexes SystemVerilog modules/interfaces/packages, ANSI ports, parameters, instantiation hierarchy, and runs static RTL lint (`SV001`–`SV006`).
+  - `export_dag_to_sv` — compiles any live `stabilize.State` DAG into height-pipelined FPGA SystemVerilog (`dag_stage_cell` + top module).
+  - `LanzTelemetryMonitor` (`telerista`-inspired) — tracks Arista LANZ switch queue microbursts and TX drops in $O(|\Delta|)$ via `MapVar` / `IncrMap.unordered_fold`.
+  - `InterfaceWatcher` (`ifwatch`-inspired) — streams netlink-style NIC link-flap events through a `BROADCAST` `BlazingQueue` with Patience Diff state deltas.
+  - `collect_host_peekaboo` (`peekaboo`-inspired) — read-only runtime host hardware & NIC inspector.
+- **Millennium Execution Services-inspired Algorithmic Execution, Market Impact & TCA (`stabilize.execution`)**:
+  - `build_schedule` & `intraday_volume_profile` — TWAP, U-shaped VWAP, POV, and Almgren–Chriss IS schedulers with alpha urgency tilt.
+  - `MarketImpactModel` — Almgren et al. temporary/permanent impact + square-root law pre-trade cost & timing risk.
+  - `simulate_execution` & `DEFAULT_VENUES` — smart order routing across internal crossing, mid-point dark pools, and lit venues with information leakage and exact additive Perold IS attribution.
+  - `IntradayAlphaModel` — multi-timescale decaying intraday alpha blended inside a `stabilize.State` DAG.
+  - `run_ab_experiment` & `welch_t_test` — cluster-randomised A/B experiments on correlated symbol-day parent orders (cluster Welch *t*-test vs naive order-level test, market-adjusted control variate).
+  - `TcaMonitor` — incremental $O(|\Delta|)$ `IncrMap` post-trade TCA blotter.
+- **Web Workbench & REST API (`stabilize.webapp`, 12 tabs, EN/KO/ZH)**:
+  - New **FPGA RTL & Telemetry** tab (`/api/rtl`, `/api/telemetry`) and **Algo Execution & TCA** tab (`/api/execution`).
+  - Expanded EN/KO/ZH i18n dictionary to 688 keys with full parity.
+
 ## [0.5.0] - 2026-12-31
 
 ### Added

@@ -63,6 +63,8 @@
           <button type="button" role="tab" id="tab-corral" class="tab-btn" aria-selected="false" data-panel="panel-corral" data-i18n="tab.corral">Structured Concurrency</button>
           <button type="button" role="tab" id="tab-twosigma" class="tab-btn" aria-selected="false" data-panel="panel-twosigma" data-i18n="tab.twosigma">Fair Scheduler &amp; Provenance</button>
           <button type="button" role="tab" id="tab-bloomberg" class="tab-btn" aria-selected="false" data-panel="panel-bloomberg" data-i18n="tab.bloomberg">Messaging, Memory &amp; Causal</button>
+          <button type="button" role="tab" id="tab-imc" class="tab-btn" aria-selected="false" data-panel="panel-imc" data-i18n="tab.imc">FPGA RTL &amp; Telemetry</button>
+          <button type="button" role="tab" id="tab-exec" class="tab-btn" aria-selected="false" data-panel="panel-exec" data-i18n="tab.exec">Algo Execution &amp; TCA</button>
           <button type="button" role="tab" id="tab-diff" class="tab-btn" aria-selected="false" data-panel="panel-diff" data-i18n="tab.diff">Patience Diff</button>
           <button type="button" role="tab" id="tab-bench" class="tab-btn" aria-selected="false" data-panel="panel-bench" data-i18n="tab.bench">Live Benchmarks</button>
         </div>
@@ -1180,7 +1182,409 @@
           </div>
         </section>
 
-        <!-- TAB 9: PATIENCE DIFF -->
+        <!-- TAB 9: FPGA RTL & SWITCH TELEMETRY (IMC TRADING SVLANGSERVER + TELERISTA + IFWATCH + PEEKABOO) -->
+        <section id="panel-imc" role="tabpanel" aria-labelledby="tab-imc" hidden="until-found">
+          <div class="panel-body">
+            <!-- Section A: SystemVerilog RTL Analyzer & DAG Compiler -->
+            <div class="section-head">
+              <div>
+                <h2 data-i18n-html="rtl.heading">SystemVerilog RTL Analyzer &amp; DAG-to-HDL Compiler (<code>svlangserver</code>)</h2>
+                <p class="lead" data-i18n-html="rtl.lead">Indexes SystemVerilog modules, ANSI ports, and instantiation hierarchies with static RTL lint checks — and compiles your live <code>stabilize</code> Portfolio DAG into height-pipelined FPGA SystemVerilog.</p>
+              </div>
+              <div class="action-row">
+                <button type="button" class="btn-primary" data-rtl-action="compile_dag" data-i18n="rtl.btnCompileDag">Compile Portfolio DAG → SystemVerilog</button>
+                <button type="button" class="btn-scenario" data-rtl-action="inject_bug" data-i18n="rtl.btnInjectBug">Inject RTL Hazard (Lint)</button>
+                <button type="button" class="btn-ghost" data-rtl-action="reset" data-i18n="rtl.btnReset">Reset Sample</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="rtl-kpis"></div>
+            <p id="rtl-note" class="status-note"></p>
+
+            <div class="workspace-grid">
+              <div class="surface">
+                <h3 data-i18n="rtl.sourceHeading">SystemVerilog Source (Editable)</h3>
+                <form id="rtl-form" class="controls-form">
+                  <div class="field">
+                    <textarea id="rtl-source" name="source" rows="16" class="mono" spellcheck="false"></textarea>
+                  </div>
+                  <button type="submit" class="btn-primary" data-i18n="rtl.btnAnalyze">Analyze SystemVerilog</button>
+                </form>
+              </div>
+
+              <div class="surface">
+                <h3 data-i18n="rtl.hierHeading">Module Instantiation Hierarchy</h3>
+                <pre id="rtl-hierarchy" class="code-box mono"></pre>
+
+                <div class="sub-block">
+                  <h3 data-i18n="rtl.modsHeading">Indexed Modules &amp; Ports</h3>
+                  <div tabindex="0" role="region" data-i18n-aria="rtl.modsAria" aria-label="Indexed SystemVerilog modules and ports" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="rtl.colMod">Module</th>
+                          <th scope="col" data-i18n="rtl.colKind">Kind</th>
+                          <th scope="col" data-i18n="rtl.colPorts">Ports</th>
+                          <th scope="col" data-i18n="rtl.colBlocks">Blocks</th>
+                        </tr>
+                      </thead>
+                      <tbody id="rtl-mods-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="sub-block">
+                  <h3 data-i18n="rtl.diagsHeading">Static RTL Lint Diagnostics</h3>
+                  <div id="rtl-diags" class="fired-log mono"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section B: Telerista LANZ + Ifwatch + Peekaboo -->
+            <div class="sub-block">
+              <div class="section-head">
+                <div>
+                  <h2 data-i18n-html="tel.heading">Switch LANZ Microbursts, NIC Watcher &amp; Host Telemetry (<code>telerista</code> · <code>ifwatch</code> · <code>peekaboo</code>)</h2>
+                  <p class="lead" data-i18n-html="tel.lead">Tracks Arista LANZ switch queue microbursts inside <code>IncrMap</code> (O(|Δ|)), streams netlink-style NIC state flaps through <code>BlazingQueue</code> with Patience Diffs, and inspects live host hardware metrics.</p>
+                </div>
+                <div class="action-row">
+                  <button type="button" class="btn-primary" data-tel-action="microburst" data-i18n="tel.btnMicroburst">Inject LANZ Microburst</button>
+                  <button type="button" class="btn-scenario" data-tel-action="drain" data-i18n="tel.btnDrain">Drain Switch Queues</button>
+                  <button type="button" class="btn-secondary" data-tel-action="refresh_host" data-i18n="tel.btnHost">Refresh Host Metrics</button>
+                  <button type="button" class="btn-ghost" data-tel-action="reset" data-i18n="tel.btnReset">Reset Telemetry</button>
+                </div>
+              </div>
+
+              <div class="kpi-strip" id="tel-kpis"></div>
+              <p id="tel-note" class="status-note"></p>
+
+              <div class="workspace-grid">
+                <div class="surface">
+                  <h3 data-i18n="tel.lanzHeading">Arista LANZ Switch Queue Telemetry (IncrMap)</h3>
+                  <form id="tel-lanz-form" class="controls-form">
+                    <div class="field">
+                      <label for="tel-port" data-i18n="tel.lblPort">Switch Port</label>
+                      <select id="tel-port" name="port">
+                        <option value="Ethernet1/1">Ethernet1/1</option>
+                        <option value="Ethernet1/2">Ethernet1/2</option>
+                        <option value="Ethernet2/1">Ethernet2/1</option>
+                        <option value="Ethernet2/2">Ethernet2/2</option>
+                      </select>
+                    </div>
+                    <div class="field-split">
+                      <div class="field">
+                        <label for="tel-depth" data-i18n="tel.lblDepth">Queue Depth (KB)</label>
+                        <input id="tel-depth" name="queue_depth_kb" type="number" min="0" max="1024" step="8" value="144" required />
+                      </div>
+                      <div class="field">
+                        <label for="tel-drops" data-i18n="tel.lblDrops">TX Drops</label>
+                        <input id="tel-drops" name="tx_drops" type="number" min="0" max="100" step="1" value="0" required />
+                      </div>
+                    </div>
+                    <button type="submit" class="btn-primary" data-i18n="tel.btnIngest">Ingest LANZ Sample</button>
+                  </form>
+
+                  <div class="sub-block">
+                    <h3 data-i18n="tel.portsHeading">Live Switch Port Queues &amp; Latency</h3>
+                    <div tabindex="0" role="region" data-i18n-aria="tel.portsAria" aria-label="Arista LANZ switch port telemetry table" class="table-wrapper compact-table">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th scope="col" data-i18n="tel.colPort">Port</th>
+                            <th scope="col" data-i18n="tel.colDepth">Depth</th>
+                            <th scope="col" data-i18n="tel.colLat">Latency</th>
+                            <th scope="col" data-i18n="tel.colDrops">Drops</th>
+                            <th scope="col" data-i18n="tel.colStatus">State</th>
+                          </tr>
+                        </thead>
+                        <tbody id="tel-ports-body"></tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="surface">
+                  <h3 data-i18n="tel.nicsHeading">Low-Latency NIC Watcher (ifwatch — Click to Flap)</h3>
+                  <div tabindex="0" role="region" data-i18n-aria="tel.nicsAria" aria-label="ifwatch network interfaces table" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="tel.colNic">NIC</th>
+                          <th scope="col" data-i18n="tel.colDriver">Driver</th>
+                          <th scope="col" data-i18n="tel.colSpeed">Speed</th>
+                          <th scope="col" data-i18n="tel.colFlaps">Flaps</th>
+                          <th scope="col" data-i18n="tel.colLink">Link</th>
+                        </tr>
+                      </thead>
+                      <tbody id="tel-nics-body"></tbody>
+                    </table>
+                  </div>
+
+                  <div class="sub-block">
+                    <h3 data-i18n="tel.diffHeading">ifwatch Link State Delta (Patience Diff)</h3>
+                    <pre id="tel-patdiff" class="code-box mono"></pre>
+                  </div>
+
+                  <div class="sub-block">
+                    <h3 data-i18n="tel.hostHeading">Live Runtime Host Inspector (peekaboo)</h3>
+                    <div id="tel-host-box" class="fired-log mono"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: ALGO EXECUTION & TCA -->
+        <section id="panel-exec" role="tabpanel" aria-labelledby="tab-exec" hidden="until-found">
+          <div class="panel-body">
+            <div class="section-head">
+              <div>
+                <h2 data-i18n-html="exec.heading">Algorithmic Execution, Market Impact &amp; TCA</h2>
+                <p class="lead" data-i18n-html="exec.lead">Schedules a parent order (TWAP / VWAP / POV / Almgren–Chriss IS), routes child orders across internal crossing, mid-point dark pools and lit exchanges, and decomposes implementation shortfall into alpha, timing, impact, leakage, spread and fees.</p>
+              </div>
+              <div class="action-row">
+                <button type="button" class="btn-ghost" data-exec-action="reset" data-i18n="exec.btnReset">Reset Desk</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="exec-kpis"></div>
+            <p id="exec-note" class="status-note"></p>
+
+            <div class="workspace-grid">
+              <div class="surface">
+                <h3 data-i18n="exec.formHeading">Parent Order</h3>
+                <form id="exec-form" class="controls-form">
+                  <div class="field">
+                    <label for="exec-strategy" data-i18n="exec.lblStrategy">Scheduler</label>
+                    <select id="exec-strategy" name="strategy">
+                      <option value="TWAP" data-i18n="exec.optTwap">TWAP — time-sliced</option>
+                      <option value="VWAP" data-i18n="exec.optVwap" selected>VWAP — U-shaped volume curve</option>
+                      <option value="POV" data-i18n="exec.optPov">POV — percent of volume</option>
+                      <option value="IS" data-i18n="exec.optIs">IS — Almgren–Chriss shortfall</option>
+                    </select>
+                  </div>
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="exec-side" data-i18n="exec.lblSide">Side</label>
+                      <select id="exec-side" name="side">
+                        <option value="BUY" data-i18n="exec.optBuy">Buy</option>
+                        <option value="SELL" data-i18n="exec.optSell">Sell</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="exec-qty" data-i18n="exec.lblQty">Size (% ADV)</label>
+                      <input id="exec-qty" name="pct_adv" type="number" min="0.1" max="25" step="0.1" value="5" required />
+                    </div>
+                  </div>
+                  <div class="field-split">
+                    <div class="field">
+                      <label for="exec-urgency" data-i18n="exec.lblUrgency">Urgency κT (IS)</label>
+                      <input id="exec-urgency" name="urgency" type="number" min="0.01" max="8" step="0.1" value="1.5" required />
+                    </div>
+                    <div class="field">
+                      <label for="exec-pov" data-i18n="exec.lblPov">POV Rate (%)</label>
+                      <input id="exec-pov" name="pov_rate" type="number" min="1" max="50" step="1" value="10" required />
+                    </div>
+                  </div>
+                  <label class="checkbox-row" for="exec-dark">
+                    <input id="exec-dark" name="use_dark" type="checkbox" checked />
+                    <span data-i18n="exec.lblDark">Route to internal cross &amp; dark pools (mid-point)</span>
+                  </label>
+                  <label class="checkbox-row" for="exec-alpha-on">
+                    <input id="exec-alpha-on" name="use_alpha" type="checkbox" />
+                    <span data-i18n="exec.lblAlpha">Trade on intraday alpha (drift + urgency tilt)</span>
+                  </label>
+                  <button type="submit" class="btn-primary" data-i18n="exec.btnRun">Simulate &amp; Run TCA</button>
+                </form>
+
+                <div class="sub-block">
+                  <h3 data-i18n="exec.attrHeading">Shortfall Attribution (bps)</h3>
+                  <div id="exec-attr"></div>
+                </div>
+
+                <div class="sub-block">
+                  <h3 data-i18n="exec.venuesHeading">Smart Order Router — Venue Fills</h3>
+                  <div tabindex="0" role="region" data-i18n-aria="exec.venuesAria" aria-label="Venue fill breakdown table" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="exec.colVenue">Venue</th>
+                          <th scope="col" data-i18n="exec.colKind">Type</th>
+                          <th scope="col" data-i18n="exec.colQty">Shares</th>
+                          <th scope="col" data-i18n="exec.colPct">Share %</th>
+                          <th scope="col" data-i18n="exec.colFills">Fills</th>
+                          <th scope="col" data-i18n="exec.colFee">Fee (bps)</th>
+                        </tr>
+                      </thead>
+                      <tbody id="exec-venues-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div class="surface">
+                <h3 data-i18n="exec.schedHeading">Child-Order Schedule by Bucket</h3>
+                <div tabindex="0" role="region" data-i18n-aria="exec.schedAria" aria-label="Execution schedule table" class="table-wrapper compact-table">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col" data-i18n="exec.colBucket">Bucket</th>
+                        <th scope="col" data-i18n="exec.colMktVol">Mkt Volume</th>
+                        <th scope="col" data-i18n="exec.colPlanned">Planned</th>
+                        <th scope="col" data-i18n="exec.colDarkPct">Dark %</th>
+                        <th scope="col" data-i18n="exec.colPart">Participation</th>
+                        <th scope="col" data-i18n="exec.colMid">Mid</th>
+                      </tr>
+                    </thead>
+                    <tbody id="exec-sched-body"></tbody>
+                  </table>
+                </div>
+
+                <div class="sub-block">
+                  <h3 data-i18n="exec.cmpHeading">Strategy Comparison (Common Random Numbers)</h3>
+                  <div tabindex="0" role="region" data-i18n-aria="exec.cmpAria" aria-label="Execution strategy comparison table" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="exec.colStrategy">Strategy</th>
+                          <th scope="col" data-i18n="exec.colPreCost">Pre-trade Cost</th>
+                          <th scope="col" data-i18n="exec.colRisk">Timing Risk</th>
+                          <th scope="col" data-i18n="exec.colIs">IS</th>
+                          <th scope="col" data-i18n="exec.colAdj">Adj. IS</th>
+                          <th scope="col" data-i18n="exec.colCompletion">Completion</th>
+                        </tr>
+                      </thead>
+                      <tbody id="exec-cmp-body"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="sub-block">
+                  <h3 data-i18n="exec.alphaHeading">Multi-Timescale Intraday Alpha (stabilize DAG)</h3>
+                  <form id="exec-alpha-form" class="controls-form">
+                    <div class="field-split">
+                      <div class="field">
+                        <label for="alpha-ofi" data-i18n="exec.lblOfi">Order-flow imbalance · τ=1m (bps)</label>
+                        <input id="alpha-ofi" name="ofi_1m" type="number" min="-50" max="50" step="0.5" value="4" required />
+                      </div>
+                      <div class="field">
+                        <label for="alpha-rev" data-i18n="exec.lblRev">Mean reversion · τ=5m (bps)</label>
+                        <input id="alpha-rev" name="reversion_5m" type="number" min="-50" max="50" step="0.5" value="-2" required />
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label for="alpha-mom" data-i18n="exec.lblMom">Momentum · τ=30m (bps)</label>
+                      <input id="alpha-mom" name="momentum_30m" type="number" min="-50" max="50" step="0.5" value="6" required />
+                    </div>
+                    <button type="submit" class="btn-secondary" data-i18n="exec.btnAlpha">Update Alpha Signals</button>
+                  </form>
+                  <div id="exec-alpha-box" class="fired-log mono"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="sub-block">
+              <div class="section-head">
+                <div>
+                  <h2 data-i18n-html="exec.abHeading">A/B Experiment — Cluster-Randomised Correlated Orders</h2>
+                  <p class="lead" data-i18n-html="exec.abLead">Parent orders in the same symbol-day share a price path, so outcomes are correlated. Whole clusters are randomised to an arm and tested with Welch's <em>t</em> on cluster means; the naive order-level test is shown for contrast.</p>
+                </div>
+              </div>
+              <div class="workspace-grid">
+                <div class="surface">
+                  <form id="exec-ab-form" class="controls-form">
+                    <div class="field-split">
+                      <div class="field">
+                        <label for="ab-a-strategy" data-i18n="exec.lblArmA">Arm A</label>
+                        <select id="ab-a-strategy" name="arm_a_strategy">
+                          <option value="TWAP">TWAP</option>
+                          <option value="VWAP" selected>VWAP</option>
+                          <option value="POV">POV</option>
+                          <option value="IS">IS</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="ab-b-strategy" data-i18n="exec.lblArmB">Arm B</label>
+                        <select id="ab-b-strategy" name="arm_b_strategy">
+                          <option value="TWAP">TWAP</option>
+                          <option value="VWAP">VWAP</option>
+                          <option value="POV">POV</option>
+                          <option value="IS" selected>IS</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="field-split">
+                      <label class="checkbox-row" for="ab-a-dark">
+                        <input id="ab-a-dark" name="arm_a_dark" type="checkbox" />
+                        <span data-i18n="exec.lblArmADark">Arm A: dark pools</span>
+                      </label>
+                      <label class="checkbox-row" for="ab-b-dark">
+                        <input id="ab-b-dark" name="arm_b_dark" type="checkbox" checked />
+                        <span data-i18n="exec.lblArmBDark">Arm B: dark pools</span>
+                      </label>
+                    </div>
+                    <div class="field-split">
+                      <div class="field">
+                        <label for="ab-orders" data-i18n="exec.lblOrders">Parent orders</label>
+                        <input id="ab-orders" name="n_orders" type="number" min="8" max="200" step="4" value="48" required />
+                      </div>
+                      <div class="field">
+                        <label for="ab-metric" data-i18n="exec.lblMetric">Outcome metric</label>
+                        <select id="ab-metric" name="metric">
+                          <option value="adjusted" data-i18n="exec.optAdjusted">Market-adjusted IS (control variate)</option>
+                          <option value="raw" data-i18n="exec.optRaw">Raw implementation shortfall</option>
+                        </select>
+                      </div>
+                    </div>
+                    <button type="submit" class="btn-primary" data-i18n="exec.btnAb">Run A/B Experiment</button>
+                  </form>
+                  <div id="exec-ab-stats" class="fired-log mono"></div>
+                </div>
+
+                <div class="surface">
+                  <div tabindex="0" role="region" data-i18n-aria="exec.abAria" aria-label="A/B experiment arms table" class="table-wrapper compact-table">
+                    <table class="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" data-i18n="exec.colArm">Arm</th>
+                          <th scope="col" data-i18n="exec.colConfig">Configuration</th>
+                          <th scope="col" data-i18n="exec.colOrders">Orders</th>
+                          <th scope="col" data-i18n="exec.colClusters">Clusters</th>
+                          <th scope="col" data-i18n="exec.colMean">Mean (bps)</th>
+                          <th scope="col" data-i18n="exec.colStd">Std (bps)</th>
+                        </tr>
+                      </thead>
+                      <tbody id="exec-ab-body"></tbody>
+                    </table>
+                  </div>
+
+                  <div class="sub-block">
+                    <h3 data-i18n="exec.tcaHeading">Live TCA Blotter (IncrMap · O(|Δ|))</h3>
+                    <div tabindex="0" role="region" data-i18n-aria="exec.tcaAria" aria-label="Live TCA blotter table" class="table-wrapper compact-table">
+                      <table class="data-table">
+                        <thead>
+                          <tr>
+                            <th scope="col" data-i18n="exec.colOrder">Order</th>
+                            <th scope="col" data-i18n="exec.colStrategy">Strategy</th>
+                            <th scope="col" data-i18n="exec.colSide">Side</th>
+                            <th scope="col" data-i18n="exec.colNotional">Notional</th>
+                            <th scope="col" data-i18n="exec.colIs">IS</th>
+                            <th scope="col" data-i18n="exec.colDarkPct">Dark %</th>
+                          </tr>
+                        </thead>
+                        <tbody id="exec-blotter-body"></tbody>
+                      </table>
+                    </div>
+                    <div id="exec-tca-strat" class="fired-log mono"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 10: PATIENCE DIFF -->
         <section id="panel-diff" role="tabpanel" aria-labelledby="tab-diff" hidden="until-found">
           <div class="panel-body">
             <div class="section-head">
@@ -1258,7 +1662,7 @@
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <span data-i18n-html="footer.copy"><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street, Hudson River Trading, Two Sigma &amp; Bloomberg.</span>
+      <span data-i18n-html="footer.copy"><strong>stabilize</strong> &middot; MIT Open Source &middot; Pure Python self-adjusting computation inspired by Jane Street, Hudson River Trading, Two Sigma, Bloomberg, IMC Trading &amp; Millennium.</span>
       <a href="https://github.com/ohhyeongeun/stabilize" target="_blank" rel="noopener noreferrer">github.com/ohhyeongeun/stabilize</a>
     </div>
   </footer>

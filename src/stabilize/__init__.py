@@ -5,8 +5,12 @@ Inspired by Jane Street's open-source ecosystem (``incremental``, ``incr_map``,
 Hudson River Trading's open-source systems (``corral``, ``heracles-ql``,
 ``chronon``, ``wavetools``, ``wwhrt-bookbuilder-workshop``), Two Sigma's
 distributed computing tools (``Cook``, ``memento``, ``uberjob``, ``fastfreeze``,
-``marbles``), and Bloomberg's systems & quant libraries (``blazingmq``,
-``memray``, ``pytest-memray``, ``causal-ts``).
+``marbles``), Bloomberg's systems & quant libraries (``blazingmq``,
+``memray``, ``pytest-memray``, ``causal-ts``), IMC Trading's hardware &
+low-latency observability tools (``svlangserver``, ``telerista``, ``ifwatch``,
+``peekaboo``), and Millennium's algorithmic execution & TCA research concepts
+(Almgren-Chriss scheduling, market impact, dark-pool SOR, multi-timescale
+intraday alpha, and cluster-randomised A/B experiments).
 """
 
 from __future__ import annotations
@@ -66,6 +70,26 @@ from stabilize.engine import (
     UpdateKind,
     Var,
 )
+from stabilize.execution import (
+    DEFAULT_VENUES,
+    ABResult,
+    ArmConfig,
+    ExecutionResult,
+    Fill,
+    IntradayAlphaModel,
+    MarketImpactModel,
+    Strategy,
+    TcaMonitor,
+    TcaRecord,
+    Venue,
+    VenueKind,
+    build_schedule,
+    intraday_volume_profile,
+    run_ab_experiment,
+    simulate_execution,
+    welch_t_test,
+)
+from stabilize.execution import Side as ExecutionSide
 from stabilize.expect import ExpectBuffer, ExpectMismatchError, assert_expect
 from stabilize.feeds import (
     DeribitBookSnapshot,
@@ -110,6 +134,24 @@ from stabilize.memray import (
     profile_stabilize,
 )
 from stabilize.patdiff import DiffLine, DiffOp, Hunk, format_patdiff, patience_diff
+from stabilize.rtl import (
+    DEFAULT_SAMPLE_SV,
+    SvAnalysis,
+    SvDiagnostic,
+    SvInstance,
+    SvModule,
+    SvPort,
+    export_dag_to_sv,
+    parse_systemverilog,
+)
+from stabilize.telemetry import (
+    CongestionState,
+    InterfaceWatcher,
+    LanzRecord,
+    LanzTelemetryMonitor,
+    NicInterface,
+    collect_host_peekaboo,
+)
 from stabilize.timing_wheel import Alarm, TimingWheel
 from stabilize.trace import (
     NodeTraceEvent,
@@ -122,14 +164,18 @@ from stabilize.trace import (
     export_vcd,
 )
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
+    "DEFAULT_SAMPLE_SV",
+    "DEFAULT_VENUES",
+    "ABResult",
     "Alarm",
     "AlertEvaluation",
     "AlertRule",
     "AlertStatus",
     "AllocationHotspot",
+    "ArmConfig",
     "BeforeOrAfter",
     "BlazingQueue",
     "BookEvent",
@@ -140,6 +186,7 @@ __all__ = [
     "CausalGraph",
     "CheckpointManager",
     "Clock",
+    "CongestionState",
     "ConsumerHandle",
     "CookJob",
     "CookScheduler",
@@ -151,23 +198,31 @@ __all__ = [
     "DiffLine",
     "DiffOp",
     "EngineStats",
+    "ExecutionResult",
+    "ExecutionSide",
     "ExpectBuffer",
     "ExpectMismatchError",
     "FastFreezeCheckpoint",
     "FeedError",
     "FeedRow",
+    "Fill",
     "HeightExceededError",
     "HistogramBucket",
     "Hunk",
     "Incr",
     "IncrMap",
+    "InterfaceWatcher",
+    "IntradayAlphaModel",
     "JobStatus",
     "L3BookBuilder",
+    "LanzRecord",
+    "LanzTelemetryMonitor",
     "LiveGreeks",
     "LiveMarketFeedEngine",
     "MapDiff",
     "MapVar",
     "MarbleAssertionError",
+    "MarketImpactModel",
     "MementoStore",
     "MemoryLimitExceededError",
     "MemoryProfiler",
@@ -175,6 +230,7 @@ __all__ = [
     "MessageStatus",
     "MetaAlertFinding",
     "Metric",
+    "NicInterface",
     "Node",
     "NodeTraceEvent",
     "NumericExpr",
@@ -194,12 +250,22 @@ __all__ = [
     "StabilizationInProgressError",
     "StabilizationRecord",
     "State",
+    "Strategy",
+    "SvAnalysis",
+    "SvDiagnostic",
+    "SvInstance",
+    "SvModule",
+    "SvPort",
     "TaskSpan",
+    "TcaMonitor",
+    "TcaRecord",
     "TimingWheel",
     "Tracer",
     "Update",
     "UpdateKind",
     "Var",
+    "Venue",
+    "VenueKind",
     "__version__",
     "all_of",
     "any_of",
@@ -207,11 +273,14 @@ __all__ = [
     "assert_expect",
     "assert_marble",
     "assert_memory_limit",
+    "build_schedule",
+    "collect_host_peekaboo",
     "compile_causal_dag",
     "compile_meta_alerts",
     "compute_digest",
     "discover_causal_graph",
     "export_chrome_trace",
+    "export_dag_to_sv",
     "export_dot",
     "export_html_report",
     "export_speedscope",
@@ -226,11 +295,16 @@ __all__ = [
     "format_marble_failure",
     "format_patdiff",
     "generate_quant_causal_dataset",
+    "intraday_volume_profile",
     "memento_map",
     "memento_map2",
     "most_of",
+    "parse_systemverilog",
     "patience_diff",
     "profile_stabilize",
+    "run_ab_experiment",
+    "simulate_execution",
     "simulate_gateway_race",
     "sleep_for",
+    "welch_t_test",
 ]

@@ -10,13 +10,13 @@
 
 **Glitch-free self-adjusting computation for Python** — dynamic incremental DAGs, diff-propagating L2/L3 order books, hierarchical timing wheels, typed Python Alert DSL & Meta-Alerts, deterministic structured concurrency, Dominant Resource Fairness (DRF) job scheduling, SHA-256 content-addressed provenance & FastFreeze checkpoints, BlazingMQ-style message queuing, Memray-style memory profiling & budget guards, Causal-TS nonstationary causal discovery, Patience Diff, expect-testing, live financial API streaming, and Perfetto/Speedscope/VCD/HTML traces.
 
-Designed from the open-source engineering architectures of [Jane Street (`github.com/janestreet`)](https://github.com/janestreet), [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading), [Two Sigma (`github.com/twosigma`)](https://github.com/twosigma), and [Bloomberg (`github.com/bloomberg`)](https://github.com/bloomberg), and engineered in pure, strictly typed Python 3.10+ with **zero runtime dependencies**.
+Designed from the open-source engineering architectures of [Jane Street (`github.com/janestreet`)](https://github.com/janestreet), [Hudson River Trading (`github.com/hudson-trading`)](https://github.com/hudson-trading), [Two Sigma (`github.com/twosigma`)](https://github.com/twosigma), [Bloomberg (`github.com/bloomberg`)](https://github.com/bloomberg), [IMC Trading (`github.com/imc-trading`)](https://github.com/imc-trading), and algorithmic execution & TCA research concepts from Millennium Execution Services, engineered in pure, strictly typed Python 3.10+ with **zero runtime dependencies**.
 
 ---
 
 ## Lineage from `janestreet`, `hudson-trading`, `twosigma` & `bloomberg`
 
-Jane Street, Hudson River Trading (HRT), Two Sigma, and Bloomberg open-sourced complementary high-assurance quantitative systems libraries built around strict topological invariants, zero-glitch incremental propagation, deterministic concurrency, typed observability, fair multi-resource compute scheduling, content-addressed memoization, resilient message queuing, memory profiling, and nonstationary causal discovery. `stabilize` unifies all four lineages in a single composable Python library:
+Jane Street, Hudson River Trading (HRT), Two Sigma, Bloomberg, IMC Trading, and Millennium-style execution research span complementary high-assurance quantitative systems libraries built around strict topological invariants, zero-glitch incremental propagation, deterministic concurrency, typed observability, fair multi-resource compute scheduling, content-addressed memoization, resilient message queuing, memory profiling, and nonstationary causal discovery. `stabilize` unifies these lineages in a single composable Python library:
 
 ### Jane Street (`github.com/janestreet`)
 
@@ -250,7 +250,7 @@ Speedup on both the Portfolio DAG and `IncrMap` benchmarks grows linearly ($O(N 
 
 ## Interactive Web Workbench & Live Financial APIs
 
-Try the live 10-tab interactive web workbench directly in your browser (running the live Python `stabilize` engine connected to real zero-key public financial APIs from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) via Server-Sent Events):
+Try the live 12-tab interactive web workbench directly in your browser (running the live Python `stabilize` engine connected to real zero-key public financial APIs from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub) via Server-Sent Events):
 
 - **Live Site:** https://stabilize-workbench-4t5wmjiylq-de.a.run.app
 - **Live Zero-Key Upstream Feeds (`stabilize.feeds`):**
@@ -261,7 +261,7 @@ Try the live 10-tab interactive web workbench directly in your browser (running 
 Or launch the exact same zero-dependency web workbench or live CLI locally:
 
 ```bash
-# Start the 10-tab interactive web workbench (Live API Feed SSE, DAG, L2/L3 Book, Timing Wheel, Alert DSL, Corral, Cook/Memento, BlazingMQ/Memray/Causal-TS, Patience Diff, Benchmarks)
+# Start the 12-tab interactive web workbench (Live API Feed SSE, DAG, L2/L3 Book, Timing Wheel, Alert DSL, Corral, Cook/Memento, BlazingMQ/Memray/Causal-TS, FPGA RTL & Telemetry, Algo Execution & TCA, Patience Diff, Benchmarks)
 stabilize serve --port 8080
 
 # Stream real-time open-data-api-hub feeds into stabilize right in your terminal
@@ -304,7 +304,7 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for a deep dive into the internal data 
 
 ## Acknowledgments
 
-Inspired by the open-source engineering of [Jane Street](https://github.com/janestreet) (`incremental`, `incr_map`, `core`, `magic-trace`, `patdiff`, `ppx_expect`), [Hudson River Trading](https://github.com/hudson-trading) (`wwhrt-bookbuilder-workshop`, `heracles-ql`, `corral`, `chronon`, `wavetools`), [Two Sigma](https://github.com/twosigma) (`Cook`, `memento`, `uberjob`, `fastfreeze`, `marbles`), [Bloomberg](https://github.com/bloomberg) (`blazingmq`, `memray`, `pytest-memray`, `causal-ts`), and real-time public financial data connectors from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub). `stabilize` is an independent clean-room Python implementation and is not affiliated with or endorsed by Jane Street, Hudson River Trading, Two Sigma, or Bloomberg.
+Inspired by the open-source engineering of [Jane Street](https://github.com/janestreet) (`incremental`, `incr_map`, `core`, `magic-trace`, `patdiff`, `ppx_expect`), [Hudson River Trading](https://github.com/hudson-trading) (`wwhrt-bookbuilder-workshop`, `heracles-ql`, `corral`, `chronon`, `wavetools`), [Two Sigma](https://github.com/twosigma) (`Cook`, `memento`, `uberjob`, `fastfreeze`, `marbles`), [Bloomberg](https://github.com/bloomberg) (`blazingmq`, `memray`, `pytest-memray`, `causal-ts`), [IMC Trading](https://github.com/imc-trading) (`svlangserver`, `telerista`, `ifwatch`, `peekaboo`), Millennium Execution Services algorithmic execution & TCA research concepts, and real-time public financial data connectors from [`ohhyeongeun/open-data-api-hub`](https://github.com/ohhyeongeun/open-data-api-hub). `stabilize` is an independent clean-room Python implementation and is not affiliated with or endorsed by Jane Street, Hudson River Trading, Two Sigma, Bloomberg, IMC Trading, or Millennium.
 
 ## License
 
